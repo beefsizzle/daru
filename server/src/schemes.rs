@@ -15,8 +15,19 @@ pub struct Scheme;
 
 impl Scheme {
     pub fn theme(&self, light: bool) -> Option<Theme> {
-        Some(derive(BACKGROUND, FOREGROUND, ACCENT, light))
+        let mut theme = derive(BACKGROUND, FOREGROUND, ACCENT, light);
+
+        // a computer by the TV runs without the compositor's blur, and the bar's glass and the panels are see-through
+        // so the blur shows. with nothing behind them but windows, they're solid instead
+        theme.glass = solid(theme.glass);
+        theme.panel = solid(theme.panel);
+
+        Some(theme)
     }
+}
+
+fn solid(color: Color) -> Color {
+    Color::rgb(color.red(), color.green(), color.blue())
 }
 
 pub fn chosen() -> Option<&'static Scheme> {
