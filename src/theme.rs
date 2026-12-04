@@ -88,9 +88,9 @@ pub fn dark() -> Theme {
     themed(false)
 }
 
-// a scheme with no light version of its own gives way to the wallpaper's colours while the mode is light
+// the chosen scheme's colours, or the wallpaper's
 pub fn themed(light: bool) -> Theme {
-    crate::schemes::chosen().and_then(|scheme| scheme.theme(light)).unwrap_or_else(|| from_wallpaper(light))
+    crate::schemes::chosen().map_or_else(|| from_wallpaper(light), |scheme| scheme.theme(light))
 }
 
 pub fn from_wallpaper(light: bool) -> Theme {

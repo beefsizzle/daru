@@ -201,6 +201,7 @@ fn main() {
         .window_per_monitor(notify::center)
         .window_per_monitor(traymenu::view)
         .window_per_monitor(shelf::menu)
+        .window_per_monitor(wallpapers::carousel)
         .window_per_monitor(wallpapers::view)
         .window_per_monitor(launcher::view)
         .window_per_monitor(power::view)

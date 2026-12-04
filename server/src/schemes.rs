@@ -14,7 +14,7 @@ const ACCENT: Color = Color::rgb(0x0d, 0x6b, 0x81);
 pub struct Scheme;
 
 impl Scheme {
-    pub fn theme(&self, light: bool) -> Option<Theme> {
+    pub fn theme(&self, light: bool) -> Theme {
         let mut theme = derive(BACKGROUND, FOREGROUND, ACCENT, light);
 
         // a computer by the TV runs without the compositor's blur, and the bar's glass and the panels are see-through
@@ -22,7 +22,7 @@ impl Scheme {
         theme.glass = solid(theme.glass);
         theme.panel = solid(theme.panel);
 
-        Some(theme)
+        theme
     }
 }
 

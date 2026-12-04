@@ -8,17 +8,17 @@ use amane::{
 use crate::panels::{self, Which};
 use crate::schemes;
 use crate::theme::{self, Theme, alpha};
-use crate::ui::{Wheel, bold, hover, label, section, set_hover};
+use crate::ui::{Wheel, hover, label, set_hover};
 use crate::wallpaper::Wallpaper;
 
 /*
- * the wallpaper picker: a panel at the bottom of the screen with a thumbnail per image, and under it the colour
- * schemes that can replace the wallpaper's colours (see schemes.rs). thumbnails are made once with ImageMagick,
+ * the wallpaper picker: a panel at the bottom of the screen with a carousel of the images, and under it the colour
+ * schemes that can replace the wallpaper's colours (see schemes.rs). its tiles are made once with ImageMagick,
  * because decoding a few dozen 4K pngs every time the picker opens would stall the shell.
  */
 pub struct Wallpapers {
     pub files: Vec<String>,
-    // wallpaper -> its finished thumbnail. checked once here, so drawing the strip touches no files
+    // wallpaper -> its finished tile. checked once here, so drawing the carousel touches no files
     pub ready: HashMap<String, String>,
     pub selected: usize,
     pub scheme: usize, // the scheme chosen in the picker: 0 for the wallpaper's colours, then the mode's schemes in order
@@ -62,6 +62,14 @@ fn thumbnail_path(path: &str) -> String {
     cache("thumbs", path)
 }
 
+// the carousel's portrait copy, cut from the middle of the picture at the biggest the carousel draws it
+const TILE_WIDTH: u32 = 288;
+const TILE_HEIGHT: u32 = 512;
+
+fn tile_path(path: &str) -> String {
+    cache("tiles", path)
+}
+
 /*
  * what the desktop actually draws. Amane only reads real png, jpeg and svg data, and a wallpaper can be a webp with
  * a .jpg name, or a 36 megapixel scan that takes seconds to decode and a lot of memory. so every wallpaper gets a
@@ -98,6 +106,12 @@ pub fn thumbnail_if_ready(path: &str) -> Option<String> {
     let thumbnail = thumbnail_path(path);
 
     complete_jpeg(&thumbnail).then_some(thumbnail)
+}
+
+fn tile_if_ready(path: &str) -> Option<String> {
+    let tile = tile_path(path);
+
+    complete_jpeg(&tile).then_some(tile)
 }
 
 // for a path inside a shell command: single quotes, and any single quote in it closed, escaped and reopened
@@ -224,7 +238,7 @@ fn sweep_orphans() {
 
     files.push(Wallpaper::read().path.clone());
 
-    for folder in ["thumbs", "display", "blurred"] {
+    for folder in ["thumbs", "tiles", "display", "blurred"] {
         let expected: std::collections::HashSet<std::ffi::OsString> =
             files.iter().filter_map(|path| std::path::Path::new(&cache(folder, path)).file_name().map(std::ffi::OsStr::to_os_string)).collect();
 
@@ -245,7 +259,7 @@ fn sweep_orphans() {
 
 // conversions that were cut short by a restart leave `.part` files behind
 fn sweep_partials() {
-    for folder in ["thumbs", "display", "blurred"] {
+    for folder in ["thumbs", "tiles", "display", "blurred"] {
         let Some(directory) = std::path::Path::new(&cache(folder, "")).parent().map(std::path::Path::to_path_buf) else { continue };
         let Ok(entries) = std::fs::read_dir(directory) else { continue };
 
@@ -291,6 +305,14 @@ fn make_thumbnail(path: &str) -> Option<String> {
     convert(path, &thumbnail, (THUMB_WIDTH * 2, THUMB_HEIGHT * 2), &options).then_some(thumbnail)
 }
 
+fn make_tile(path: &str) -> Option<String> {
+    let options = format!("-thumbnail {TILE_WIDTH}x{TILE_HEIGHT}^ -gravity center -extent {TILE_WIDTH}x{TILE_HEIGHT} -quality 85");
+
+    let tile = tile_path(path);
+
+    convert(path, &tile, (TILE_WIDTH * 2, TILE_HEIGHT * 2), &options).then_some(tile)
+}
+
 fn list() -> Vec<String> {
     let mut files: Vec<String> = std::fs::read_dir(directory())
         .map(|entries| {
@@ -316,13 +338,13 @@ impl Service for Wallpapers {
     fn new() -> Self {
         let files = list();
 
-        let ready = files.iter().filter_map(|path| Some((path.clone(), thumbnail_if_ready(path)?))).collect();
+        let ready = files.iter().filter_map(|path| Some((path.clone(), tile_if_ready(path)?))).collect();
 
         Self { files, ready, selected: 0, scheme: 0, focus: Focus::Wallpapers, wheel: Wheel::new(), scheme_wheel: Wheel::new() }
     }
 
-    // thumbnails and screen-sized copies are made in the background, one image at a time, at low priority.
-    // the wallpaper showing now goes first
+    // tiles, thumbnails (whose colours theme.rs reads) and screen-sized copies are made in the background, one image
+    // at a time, at low priority. the wallpaper showing now goes first
     fn listen() {
         sweep_partials();
 
@@ -334,7 +356,7 @@ impl Service for Wallpapers {
             wallpapers
                 .files
                 .iter()
-                .filter(|path| !wallpapers.ready.contains_key(*path) || display_if_ready(path).is_none())
+                .filter(|path| !wallpapers.ready.contains_key(*path) || thumbnail_if_ready(path).is_none() || display_if_ready(path).is_none())
                 .cloned()
                 .collect()
         };
@@ -347,8 +369,10 @@ impl Service for Wallpapers {
         todo.sort_by_key(|path| *path != current);
 
         for path in todo {
-            if let Some(thumbnail) = make_thumbnail(&path) {
-                Self::write().ready.insert(path.clone(), thumbnail);
+            make_thumbnail(&path);
+
+            if let Some(tile) = make_tile(&path) {
+                Self::write().ready.insert(path.clone(), tile);
             }
 
             let display = make_display(&path);
@@ -387,7 +411,7 @@ impl Wallpapers {
 
     // the schemes are a list with two ends, not a loop like the wallpapers
     fn step_scheme(&mut self, by: isize) {
-        self.scheme = (self.scheme as isize).saturating_add(by).clamp(0, schemes::listed(schemes::light()).len() as isize) as usize;
+        self.scheme = (self.scheme as isize).saturating_add(by).clamp(0, schemes::SCHEMES.len() as isize) as usize;
     }
 
     fn step_focused(&mut self, by: isize) {
@@ -421,51 +445,45 @@ impl Wallpapers {
 
 // ---------------------------------------------------------------- view
 
-const PAD: f32 = 18.0;
-const HEADER: f32 = 16.0;
+// the selected wallpaper with this many on each side, each one out this much smaller. the selected one is as big as
+// fits the screen's width, up to its tile's own size
+const SIDE: isize = 5;
+const SHRINK: f32 = 0.9;
+const THUMB_GAP: f32 = 6.0;
 
-// every thumbnail is the same size, the selected one is framed
-const THUMB: (f32, f32) = (224.0, 126.0);
-const THUMB_GAP: f32 = 10.0;
+// the ring around every wallpaper, in the theme's accent, full on the selected one
+const RING: f32 = 2.0;
 
-// the colour schemes, each drawn in its own colours
-const SWATCH: (f32, f32) = (144.0, 56.0);
-const SWATCH_GAP: f32 = 8.0;
+// the selected wallpaper's name, on a chip under the carousel
+const NAME: (f32, f32) = (280.0, 24.0);
+const NAME_GAP: f32 = 12.0;
 
-// the selection's border, 2 wide, sits this far out from what it frames
-const FRAME: f32 = 5.0;
+// the colour schemes in the bar at the bottom, each drawn in its own colours
+const SWATCH: (f32, f32) = (124.0, 30.0);
+const SWATCH_GAP: f32 = 6.0;
+const BAR_PAD: f32 = 8.0;
+
+// the selected scheme's border, 2 wide, sits this far out from it
+const FRAME: f32 = 4.0;
 
 // the bar along the bottom of the wallpaper and the scheme in use
 const IN_USE: f32 = 3.0;
 
-// each half of the dark or light switch, at the end of the colours' header
-const SWITCH: (f32, f32) = (56.0, 20.0);
-
-const HEIGHT: f32 =
-    PAD + HEADER + 12.0 + THUMB.1 + 2.0 * FRAME + 18.0 + 1.0 + 18.0 + SWITCH.1 + 12.0 + SWATCH.1 + 2.0 * FRAME + PAD;
+// each half of the dark or light switch, at the end of the bar
+const SWITCH: (f32, f32) = (48.0, 22.0);
 
 fn pick(path: String) {
     crate::wallpaper::apply(&path);
 }
 
-// 0 is the wallpaper's own colours, then the mode's schemes in order
+// 0 is the wallpaper's own colours, then the schemes in order
 fn pick_scheme(index: usize) {
-    schemes::choose(index.checked_sub(1).and_then(|index| schemes::listed(schemes::light()).get(index).copied()));
+    schemes::choose(index.checked_sub(1).and_then(|index| schemes::SCHEMES.get(index)));
 }
 
-// where the colours showing now are in the row: 0 for the wallpaper's, also while a scheme with no light version
-// waits for the dark mode to come back
+// where the colours showing now are in the row: 0 for the wallpaper's
 fn scheme_in_use() -> usize {
-    let listed = schemes::listed(schemes::light());
-
-    schemes::in_use().and_then(|in_use| listed.iter().position(|scheme| scheme.name == in_use.name)).map_or(0, |index| index + 1)
-}
-
-// the light mode lists fewer schemes, so the selection goes back to the one in use
-fn set_mode(light: bool) {
-    schemes::set_light(light);
-
-    Wallpapers::write().scheme = scheme_in_use();
+    schemes::chosen().and_then(|in_use| schemes::SCHEMES.iter().position(|scheme| scheme.name == in_use.name)).map_or(0, |index| index + 1)
 }
 
 fn on_key(key: Key) {
@@ -482,7 +500,7 @@ fn on_key(key: Key) {
         }
         Key::Left | Key::Character('h') => Wallpapers::write().step_focused(-1),
         Key::Right | Key::Character('l') => Wallpapers::write().step_focused(1),
-        Key::Character('m') => set_mode(!schemes::light()),
+        Key::Character('m') => schemes::set_light(!schemes::light()),
         Key::Home => Wallpapers::write().step_focused(isize::MIN / 2),
         Key::End => Wallpapers::write().step_focused(isize::MAX / 2),
         Key::Enter | Key::Space => {
@@ -515,7 +533,7 @@ fn faded(color: Color, amount: f32) -> Color {
     alpha(color, f32::from(color.alpha()) / 255.0 * amount)
 }
 
-/// draws a 2 wide border around something selected: the accent in the row the keys move, faint in the other
+/// draws a 2 wide border around the selected scheme: the accent while the keys move the schemes, faint otherwise
 fn framed(t: &Theme, selected: bool, focused: bool, content: Rectangle, size: (f32, f32)) -> Rectangle {
     let color = if focused { t.accent } else { faded(alpha(t.fg, 0.28), shown(t)) };
 
@@ -528,50 +546,39 @@ fn framed(t: &Theme, selected: bool, focused: bool, content: Rectangle, size: (f
         .child(content)
 }
 
-// the row's name, in the accent while the keys move it, then what's chosen in it
-fn header(t: &Theme, name: &str, focused: bool, chosen: String, extra: Option<String>) -> Row {
-    let mut items: Vec<Box<dyn Widget>> = vec![
-        Box::new(section(name, t).color(if focused { t.accent } else { t.faint })),
-        Box::new(bold(chosen, 12.5, t.fg)),
-    ];
+// a short text on a solid chip of the panel's colour, so it reads over any wallpaper or window
+fn tag(t: &Theme, text: String, width: f32) -> Rectangle {
+    let fill = faded(Color::rgb(t.panel.red(), t.panel.green(), t.panel.blue()), shown(t));
 
-    if let Some(extra) = extra {
-        items.push(Box::new(label(extra, 12.0, t.faint)));
-    }
-
-    Row::new(items).gap(12.0).align(Center).height(HEADER)
+    Rectangle::new().width(width).height(NAME.1).fill(fill).border(1.0, t.border).align_child(Center, Center).child(label(text, 12.0, t.dim).elide())
 }
 
-fn strip(t: &Theme, wallpapers: &Wallpapers, current: &str, width: f32) -> Rectangle {
+fn strip(t: &Theme, wallpapers: &Wallpapers, current: &str, width: f32, middle: (f32, f32)) -> Rectangle {
     let area = Rectangle::new()
         .width(width)
-        .height(THUMB.1 + 2.0 * FRAME)
+        .height(middle.1 + 2.0 * RING)
         .align_child(Center, Center)
         .on_scroll(|scroll| Wallpapers::write().scroll(if scroll.y.abs() >= scroll.x.abs() { scroll.y } else { scroll.x }));
 
     let count = wallpapers.files.len() as isize;
 
     if count == 0 {
-        return area.child(label(format!("No wallpapers found in {}", directory()), 13.0, t.dim));
+        return area.child(tag(t, format!("No wallpapers found in {}", directory()), 480.0));
     }
 
-    // as many as fit, an odd number so the selected one is in the middle
-    let fit = ((width + THUMB_GAP) / (THUMB.0 + 2.0 * FRAME + THUMB_GAP)).floor() as isize;
-    let side = ((fit - 1) / 2).max(0);
+    // with few images, each of them once
+    let left = SIDE.min((count - 1) / 2);
+    let right = SIDE.min(count - 1 - left);
 
     let selected = wallpapers.selected as isize;
     let focused = wallpapers.focus == Focus::Wallpapers;
 
     let mut items: Vec<Box<dyn Widget>> = Vec::new();
 
-    for offset in -side..=side {
-        // wraps around, so the strip never runs out
+    for offset in -left..=right {
+        // wraps around, so the carousel never runs out
         let index = (selected + offset).rem_euclid(count) as usize;
-
-        // with few images, don't show the same one twice
-        if count < side * 2 + 1 && (selected + offset < 0 || selected + offset >= count) {
-            continue;
-        }
+        let distance = offset.unsigned_abs() as isize;
 
         let path = wallpapers.files[index].clone();
 
@@ -579,7 +586,8 @@ fn strip(t: &Theme, wallpapers: &Wallpapers, current: &str, width: f32) -> Recta
         let hot = hover(&key);
 
         // a plain tile until the thumbnail has been made
-        let tile = Rectangle::new().width(THUMB.0).height(THUMB.1);
+        let tile_size = size(middle, distance);
+        let tile = Rectangle::new().width(tile_size.0).height(tile_size.1);
 
         let tile = match wallpapers.ready.get(&path) {
             Some(thumbnail) => tile.fill(amane::Image::cover(thumbnail)),
@@ -588,7 +596,7 @@ fn strip(t: &Theme, wallpapers: &Wallpapers, current: &str, width: f32) -> Recta
 
         // the others are dimmed by a veil of the panel's colour rather than with `Rectangle::opacity`, which Amane
         // draws on a window-sized texture of its own
-        let veil = if offset == 0 { 0.0 } else { 0.45 * (1.0 - hot) };
+        let veil = if offset == 0 { 0.0 } else { (0.1 + 0.05 * distance as f32).min(0.5) * (1.0 - hot) };
 
         let marker = Rectangle::new().width(Parent).height(IN_USE).fill(if path == *current { t.accent } else { Color::TRANSPARENT });
 
@@ -596,26 +604,59 @@ fn strip(t: &Theme, wallpapers: &Wallpapers, current: &str, width: f32) -> Recta
             .align_child(Center, amane::End)
             .child(Rectangle::new().width(Parent).height(Parent).fill(alpha(t.panel, veil)).align_child(Center, amane::End).child(marker));
 
+        // the selected one's ring is the accent while the keys move the wallpapers, the others' a fainter one
+        let ring = match offset {
+            0 if focused => t.accent,
+            0 => faded(t.accent, 0.6),
+            _ => faded(t.accent, 0.35 + 0.4 * hot),
+        };
+
         let target = path.clone();
 
         items.push(Box::new(
-            framed(t, offset == 0, focused, tile, THUMB).on_hover(move |inside| set_hover(&key, inside)).on_click(move |_| {
-                {
-                    let mut wallpapers = Wallpapers::write();
+            Rectangle::new()
+                .width(tile_size.0 + 2.0 * RING)
+                .height(tile_size.1 + 2.0 * RING)
+                .border(RING, ring)
+                .align_child(Center, Center)
+                .cursor(amane::Pointer)
+                .child(tile)
+                .on_hover(move |inside| set_hover(&key, inside))
+                .on_click(move |_| {
+                    {
+                        let mut wallpapers = Wallpapers::write();
 
-                    wallpapers.selected = index;
-                    wallpapers.focus = Focus::Wallpapers;
-                }
+                        wallpapers.selected = index;
+                        wallpapers.focus = Focus::Wallpapers;
+                    }
 
-                pick(target.clone());
-            }),
+                    pick(target.clone());
+                }),
         ));
     }
 
     area.child(Row::new(items).gap(THUMB_GAP).align(Center))
 }
 
-// one scheme, drawn in its own colours: its name over its accent and signal colours
+// the selected wallpaper's size: the whole carousel fills `width`, unless that would draw the tile bigger than it is
+fn middle(width: f32) -> (f32, f32) {
+    let widths: f32 = 1.0 + 2.0 * (1..=SIDE).map(|distance| SHRINK.powi(distance as i32)).sum::<f32>();
+
+    let spare = width - 2.0 * SIDE as f32 * THUMB_GAP - (2 * SIDE + 1) as f32 * 2.0 * RING;
+
+    let tile_width = (spare / widths).floor().min(TILE_WIDTH as f32);
+
+    (tile_width, (tile_width * TILE_HEIGHT as f32 / TILE_WIDTH as f32).round())
+}
+
+// a wallpaper's tile, `distance` places out from the selected one
+fn size(middle: (f32, f32), distance: isize) -> (f32, f32) {
+    let scale = SHRINK.powi(distance as i32);
+
+    ((middle.0 * scale).floor(), (middle.1 * scale).floor())
+}
+
+// one scheme, drawn in its own colours: its name and its accent and signal colours
 fn swatch(t: &Theme, index: usize, name: &str, colors: &Theme, in_use: bool, selected: bool, focused: bool) -> Rectangle {
     let key = format!("sc{index}");
     let hot = hover(&key);
@@ -624,17 +665,15 @@ fn swatch(t: &Theme, index: usize, name: &str, colors: &Theme, in_use: bool, sel
 
     let background = Color::rgb(colors.panel.red(), colors.panel.green(), colors.panel.blue());
 
-    let dots: Vec<Box<dyn Widget>> = [colors.accent, colors.red, colors.yellow, colors.green, colors.blue]
+    let dots: Vec<Box<dyn Widget>> = [colors.accent, colors.red, colors.yellow, colors.green]
         .into_iter()
-        .map(|color| Box::new(Rectangle::new().width(10.0).height(10.0).fill(faded(color, amount))) as Box<dyn Widget>)
+        .map(|color| Box::new(Rectangle::new().width(6.0).height(6.0).fill(faded(color, amount))) as Box<dyn Widget>)
         .collect();
 
-    let content = Rectangle::new()
-        .width(SWATCH.0)
-        .height(SWATCH.1 - IN_USE)
-        .padding(10.0)
-        .align_child(Start, Center)
-        .child(Column::new(children![label(name, 12.0, faded(colors.fg, amount)), Row::new(dots).gap(4.0)]).gap(8.0));
+    let content = Row::new(children![label(name, 11.5, faded(colors.fg, amount)), Row::new(dots).gap(3.0)])
+        .justify(SpaceBetween)
+        .align(Center)
+        .width(SWATCH.0 - 20.0);
 
     let marker = Rectangle::new().width(SWATCH.0).height(IN_USE).fill(if in_use { faded(colors.accent, amount) } else { Color::TRANSPARENT });
 
@@ -643,7 +682,10 @@ fn swatch(t: &Theme, index: usize, name: &str, colors: &Theme, in_use: bool, sel
         .height(SWATCH.1)
         .fill(faded(background, amount))
         .border(1.0, faded(alpha(colors.fg, 0.10 + 0.25 * hot), amount))
-        .child(Column::new(children![content, marker]));
+        .child(Column::new(children![
+            Rectangle::new().width(SWATCH.0).height(SWATCH.1 - IN_USE).align_child(Center, Center).child(content),
+            marker
+        ]));
 
     framed(t, selected, focused, chip, SWATCH).on_hover(move |inside| set_hover(&key, inside)).on_click(move |_| {
         {
@@ -670,72 +712,28 @@ fn mode_switch(t: &Theme) -> Row {
             .fill(if on { t.accent } else { t.surface })
             .align_child(Center, Center)
             .cursor(amane::Pointer)
-            .on_click(move |_| set_mode(to_light))
+            .on_click(move |_| schemes::set_light(to_light))
             .child(label(name, 11.5, if on { t.on_accent } else { t.dim }))
     };
 
     Row::new(children![half("Dark", false), half("Light", true)])
 }
 
-fn swatches(t: &Theme, wallpapers: &Wallpapers, width: f32) -> Rectangle {
-    let light = schemes::light();
-    let listed = schemes::listed(light);
-
-    let total = listed.len() + 1;
-
-    // the selection can be past the end for a moment, when the mode has just changed to the shorter list
-    let selected = wallpapers.scheme.min(total - 1);
-
-    // as many as fit, sliding along so the selected one is always among them
-    let fit = (((width + SWATCH_GAP) / (SWATCH.0 + 2.0 * FRAME + SWATCH_GAP)).floor() as usize).clamp(1, total);
-    let first = selected.saturating_sub(fit / 2).min(total - fit);
-
-    let in_use = scheme_in_use();
-    let focused = wallpapers.focus == Focus::Schemes;
-
-    let mut items: Vec<Box<dyn Widget>> = Vec::new();
-
-    for index in first..first + fit {
-        // every listed scheme has the mode's colours, so the wallpaper's only stand in for one that doesn't
-        let (name, colors) = match index.checked_sub(1).and_then(|index| listed.get(index)) {
-            Some(scheme) => (scheme.name, scheme.theme(light).unwrap_or_else(|| theme::from_wallpaper(light))),
-            None => ("Wallpaper", theme::from_wallpaper(light)),
-        };
-
-        items.push(Box::new(swatch(t, index, name, &colors, index == in_use, index == selected, focused)));
-    }
-
-    Rectangle::new()
-        .width(width)
-        .height(SWATCH.1 + 2.0 * FRAME)
-        .align_child(Center, Center)
-        .on_scroll(|scroll| Wallpapers::write().scroll_schemes(if scroll.y.abs() >= scroll.x.abs() { scroll.y } else { scroll.x }))
-        .child(Row::new(items).gap(SWATCH_GAP).align(Center))
-}
-
-pub fn view(monitor: &Monitor) -> LayerWindow {
+/// the carousel of wallpapers, freestanding in the middle of the screen, with the selected one's name under it. it
+/// takes the keys for the whole picker
+pub fn carousel(monitor: &Monitor) -> LayerWindow {
     let wallpapers = Wallpapers::read();
 
     // reading the service above is what starts its thumbnail work at launch, so it stays. but a closed picker shouldn't
     // build its tiles (and look at their files) on every change
     let Some(t) = panels::look(Which::Wallpapers, monitor) else {
-        return panels::hidden("amane-dock");
+        return panels::hidden("amane-carousel");
     };
 
     let current = Wallpaper::read().path.clone();
 
-    let width = monitor.width as f32 - 2.0 * panels::GAP as f32 - 2.0 * PAD;
-
-    let window = LayerWindow::new()
-        .width(Full)
-        .height(HEIGHT)
-        .anchor_vertical(Vertical::Bottom)
-        .margin(Margin { top: 0, right: panels::GAP, bottom: panels::GAP, left: panels::GAP })
-        .layer(Layer::Overlay)
-        .space(Zone::Ignore)
-        .namespace("amane-dock")
-        .keyboard(Keyboard::Exclusive)
-        .on_key(on_key);
+    let width = monitor.width as f32 - 2.0 * panels::GAP as f32;
+    let middle = middle(width);
 
     let count = wallpapers.files.len();
 
@@ -744,41 +742,77 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         .get(wallpapers.selected)
         .and_then(|path| path.rsplit('/').next())
         .map(|file| file.rsplit_once('.').map_or(file, |(stem, _)| stem).to_string())
-        .unwrap_or_default();
+        .map(|name| format!("{name}   {} / {count}", wallpapers.selected + 1));
 
-    let scheme_name = wallpapers
-        .scheme
-        .checked_sub(1)
-        .and_then(|index| schemes::listed(schemes::light()).get(index).copied())
-        .map_or("Wallpaper", |scheme| scheme.name);
+    let mut items: Vec<Box<dyn Widget>> = vec![Box::new(strip(&t, &wallpapers, &current, width, middle))];
 
-    let top = Row::new(children![
-        header(&t, "Wallpaper", wallpapers.focus == Focus::Wallpapers, name, (count > 0).then(|| format!("{} / {count}", wallpapers.selected + 1))),
-        label("\u{2190} \u{2192} choose     \u{2191} \u{2193} wallpaper or colours     enter apply     m light or dark     esc close", 11.5, t.faint),
-    ])
-    .justify(SpaceBetween)
-    .align(Center)
-    .width(width);
+    if let Some(name) = name {
+        items.push(Box::new(Rectangle::new().width(width).height(NAME_GAP)));
+        items.push(Box::new(Rectangle::new().width(width).height(NAME.1).align_child(Center, Center).child(tag(&t, name, NAME.0))));
+    }
 
-    let colours = Row::new(children![header(&t, "Colours", wallpapers.focus == Focus::Schemes, scheme_name.to_string(), None), mode_switch(&t)])
-        .justify(SpaceBetween)
-        .align(Center)
-        .width(width)
-        .height(SWITCH.1);
+    // the window is see-through between the tiles, and has no blur of its own (the compositor blurs the panels by name)
+    LayerWindow::new()
+        .width(Full)
+        .height(middle.1 + 2.0 * RING + NAME_GAP + NAME.1)
+        .margin(Margin { top: 0, right: panels::GAP, bottom: 0, left: panels::GAP })
+        .layer(Layer::Overlay)
+        .space(Zone::Ignore)
+        .namespace("amane-carousel")
+        .keyboard(Keyboard::Exclusive)
+        .on_key(on_key)
+        .child(Column::new(items))
+}
 
-    let content = Column::new(children![
-        top,
-        Rectangle::new().width(width).height(12.0),
-        strip(&t, &wallpapers, &current, width),
-        Rectangle::new().width(width).height(18.0),
-        Rectangle::new().width(width).height(1.0).fill(t.border),
-        Rectangle::new().width(width).height(18.0),
-        colours,
-        Rectangle::new().width(width).height(12.0),
-        swatches(&t, &wallpapers, width),
-    ]);
+/// the bar at the bottom of the screen with the colour schemes and the dark or light switch
+pub fn view(monitor: &Monitor) -> LayerWindow {
+    let Some(t) = panels::look(Which::Wallpapers, monitor) else {
+        return panels::hidden("amane-dock");
+    };
 
-    window.child(panels::body(&t).padding(PAD).align_child(Start, Start).child(content))
+    let wallpapers = Wallpapers::read();
+
+    let light = schemes::light();
+
+    let total = schemes::SCHEMES.len() + 1;
+    let selected = wallpapers.scheme.min(total - 1);
+
+    let in_use = scheme_in_use();
+    let focused = wallpapers.focus == Focus::Schemes;
+
+    let mut items: Vec<Box<dyn Widget>> = Vec::new();
+
+    for index in 0..total {
+        let (name, colors) = match index.checked_sub(1).and_then(|index| schemes::SCHEMES.get(index)) {
+            Some(scheme) => (scheme.name, scheme.theme(light)),
+            None => ("Wallpaper", theme::from_wallpaper(light)),
+        };
+
+        items.push(Box::new(swatch(&t, index, name, &colors, index == in_use, index == selected, focused)));
+    }
+
+    let swatches = Row::new(items).gap(SWATCH_GAP).align(Center);
+
+    let width = total as f32 * (SWATCH.0 + 2.0 * FRAME) + (total - 1) as f32 * SWATCH_GAP + 12.0 + 2.0 * SWITCH.0;
+    let height = SWATCH.1 + 2.0 * FRAME;
+
+    let content = Row::new(children![swatches, mode_switch(&t)]).gap(12.0).align(Center).height(height);
+
+    LayerWindow::new()
+        .width(width + 2.0 * BAR_PAD)
+        .height(height + 2.0 * BAR_PAD)
+        .anchor_vertical(Vertical::Bottom)
+        .margin(Margin { top: 0, right: 0, bottom: panels::GAP, left: 0 })
+        .layer(Layer::Overlay)
+        .space(Zone::Ignore)
+        .namespace("amane-dock")
+        .child(
+            panels::body(&t)
+                .padding(BAR_PAD)
+                .align_child(Start, Center)
+                .on_scroll(|scroll| Wallpapers::write().scroll_schemes(if scroll.y.abs() >= scroll.x.abs() { scroll.y } else { scroll.x }))
+                .child(content),
+        )
 }
 
 #[cfg(test)]
