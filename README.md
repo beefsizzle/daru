@@ -45,6 +45,21 @@ or move it to another workspace. With several windows open, the menu lists them 
 `umbriel/config.toml` is an example Umbriel config for daru: Umbriel's own starting config with daru starting at
 login, its panels on the keybinds, and blur behind its bar and panels. Copy it to `~/.config/umbriel/config.toml`.
 
+## Server version
+
+`server/` builds a smaller daru, for a computer by the TV: no weather, calendar, shelf, clipboard history, battery,
+wallpaper picker, colour schemes or recolouring of other apps. It keeps one dark theme (see `server/src/schemes.rs`),
+draws the wallpaper set with `amane ipc call wallpaper <file>` (a png or jpeg about the size of the screen), and takes
+region screenshots with slurp instead of over a frozen screen. The rest is daru's own files, so it follows daru.
+
+```sh
+amane target daru/server
+amane compile
+amane run
+```
+
+Its keybinds are daru's, minus the clipboard, wallpaper picker, scheme and mode ones.
+
 ## LLM usage
 Daru is written with the help of Claude through Claude Code. Much of the code comes from those sessions. Every change is still built, reviewed and used every day on both an intel/nvidia laptop and a full AMD desktop before it ships.
 

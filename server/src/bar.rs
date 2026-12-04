@@ -1,0 +1,373 @@
+/*
+ * daru's bar (src/bar.rs) without what the server leaves out: the shelf, the weather and calendar behind the clock,
+ * the clipboard and the battery. the rest is kept as daru has it, so a change to daru's bar is worth bringing here
+ */
+
+use amane::{
+    Center, Column, End, Full, Layer, LayerWindow, Monitor, Parent, Rectangle, Row, Service, Start,
+    Vertical, Widget, Workspaces, Zone, Audio, Cpu, Link, Memory, Network, Notifications, children,
+    Padding,
+};
+
+use crate::clock::Clock;
+use crate::panels::{self, Which};
+use crate::theme::{Theme, alpha, theme};
+use crate::ui::{bold, chip, icon, label};
+use crate::volume::Level;
+
+pub const HEIGHT: f32 = 36.0;
+
+// the sizes the chips on the right are laid out with. `right_edge` adds them up to find where a dropdown goes
+const PADDING: f32 = 8.0;
+const GAP: f32 = 6.0;
+const SQUARE: f32 = 34.0;
+const STAT: f32 = 62.0;
+const BELL_WITH_COUNT: f32 = 52.0;
+
+pub fn view(monitor: &Monitor) -> LayerWindow {
+    panels::note_monitor(monitor);
+
+    let _scope = crate::ui::Scope::enter(&monitor.name);
+
+    let t = theme();
+    let name = monitor.name.clone();
+
+    let mut left: Vec<Box<dyn Widget>> = children![launcher(&t, &name), workspaces(&t, monitor)];
+
+    if let Some(layout) = layout(&t, &name) {
+        left.push(Box::new(layout));
+    }
+
+    let left = Row::new(left)
+    .gap(LEFT_GAP)
+    .align(Center);
+
+    // a Row places its children at the top, so the clock gets the same vertical centering as the sides
+    let middle = Rectangle::new().width(CLOCK_WIDTH).height(Parent).align_child(Center, Center).child(clock(&t));
+
+    let chips: Vec<Box<dyn Widget>> = children![
+        tray(&t, &name),
+        cpu(&t, &name),
+        memory(&t, &name),
+        audio(&t, &name),
+        bluetooth(&t, &name),
+        network(&t, &name),
+        bell(&t, &name),
+        power(&t, &name),
+    ];
+
+    let right = Row::new(chips).gap(GAP).align(Center);
+
+    let zones = Row::new(children![
+        Rectangle::new()
+            .width(Parent)
+            .height(Parent)
+            .padding(Padding { top: 0.0, right: 0.0, bottom: 0.0, left: LEFT_PADDING })
+            .align_child(Start, Center)
+            .child(left),
+        middle,
+        Rectangle::new()
+            .width(Parent)
+            .height(Parent)
+            .padding(Padding { top: 0.0, right: PADDING, bottom: 0.0, left: 0.0 })
+            .align_child(End, Center)
+            .child(right),
+    ])
+    .width(Parent)
+    .height(Parent);
+
+    let line = Rectangle::new().width(Parent).height(1.0).fill(t.border);
+
+    LayerWindow::new()
+        .width(Full)
+        .height(HEIGHT)
+        .anchor_vertical(Vertical::Top)
+        .layer(Layer::Top)
+        .space(Zone::Reserve)
+        .namespace("amane-bar")
+        .child(
+            Rectangle::new()
+                .width(Parent)
+                .height(Parent)
+                .fill(t.glass)
+                .child(Column::new(children![
+                    Rectangle::new().width(Parent).height(Parent).child(zones),
+                    line,
+                ])),
+        )
+}
+
+// the distro's logo, named by LOGO= in /etc/os-release (CachyOS puts it straight in the icons folder, most others, like
+// NixOS's nix-snowflake, in an icon theme). looked up once, the bar is drawn far more often than the distro changes
+fn distro_logo() -> Option<&'static str> {
+    static LOGO: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+
+    LOGO.get_or_init(|| {
+        let release = std::fs::read_to_string("/etc/os-release").ok()?;
+
+        let name = release.lines().find_map(|line| line.strip_prefix("LOGO="))?.trim_matches('"').to_string();
+
+        crate::icons::data_dirs()
+            .iter()
+            .flat_map(|dir| ["svg", "png"].map(|extension| format!("{dir}/icons/{name}.{extension}")))
+            .find(|path| std::path::Path::new(path).exists())
+            .or_else(|| crate::icons::resolve(&name))
+    })
+    .as_deref()
+}
+
+fn launcher(t: &Theme, name: &str) -> Rectangle {
+    let logo = match distro_logo() {
+        Some(path) => Rectangle::new().width(18.0).height(18.0).fill(crate::ui::app_icon(path)),
+        // a distro without one gets Tux
+        None => Rectangle::new().width(18.0).height(18.0).align_child(Center, Center).child(icon("\u{f17c}", 14.0, t.fg)),
+    };
+
+    chip("launcher", t, SQUARE, logo).on_click(toggle_on(name, Which::Dashboard))
+}
+
+// the left zone's padding and the gap between its chips
+const LEFT_PADDING: f32 = 8.0;
+const LEFT_GAP: f32 = 10.0;
+
+fn workspaces_width(count: usize) -> f32 {
+    20.0 + count as f32 * 14.0 + 14.0
+}
+
+fn workspaces(t: &Theme, monitor: &Monitor) -> Rectangle {
+    let workspaces = Workspaces::read();
+
+    let mut dots: Vec<Box<dyn Widget>> = Vec::new();
+
+    for workspace in workspaces.list() {
+        if workspace.output() != Some(monitor.name.as_str()) {
+            continue;
+        }
+
+        let focused = workspace.focused() || workspace.active();
+        let occupied = workspace.windows() > 0;
+
+        let (width, fill) = if focused {
+            (22.0, t.accent)
+        } else if occupied {
+            (8.0, t.dim)
+        } else {
+            (8.0, alpha(t.fg, 0.20))
+        };
+
+        let id = workspace.id();
+
+        dots.push(Box::new(
+            Rectangle::new()
+                .width(width)
+                .height(8.0)
+                .radius(crate::theme::CHIP_RADIUS)
+                .fill(fill)
+                .cursor(amane::Pointer)
+                .on_click(move |_| Workspaces::focus(id)),
+        ));
+    }
+
+    let width = workspaces_width(dots.len());
+
+    chip("workspaces", t, width, Row::new(dots).gap(6.0).align(Center))
+}
+
+/*
+ * on Umbriel, the layout of the workspace on screen, as a picture: a click moves it to the next one and a right click
+ * back (see layouts.rs). nothing on another compositor, which has no such switch
+ */
+fn layout(t: &Theme, name: &str) -> Option<Rectangle> {
+    let layout = crate::layouts::Layouts::read().on(name)?.to_string();
+
+    let output = name.to_string();
+
+    Some(
+        chip("layout", t, SQUARE, icon(crate::layouts::glyph(&layout), 14.0, t.dim))
+            .on_click(move |button| crate::layouts::cycle(&output, if matches!(button, amane::Button::Right) { -1 } else { 1 })),
+    )
+}
+
+// the clock pill: time and date
+const CLOCK_WIDTH: f32 = 150.0;
+
+fn clock(t: &Theme) -> Rectangle {
+    let clock = Clock::read();
+
+    chip("clock", t, CLOCK_WIDTH, Row::new(children![bold(&clock.time, 13.0, t.fg), label(&clock.date, 12.0, t.dim)]).gap(10.0).align(Center))
+}
+
+fn tray(t: &Theme, name: &str) -> Rectangle {
+    let tray = amane::Tray::read();
+
+    let mut icons: Vec<Box<dyn Widget>> = Vec::new();
+
+    for item in crate::tray::shown(&tray) {
+        let id = item.id();
+
+        let picture = match item.icon_path() {
+            Some(path) => Rectangle::new().width(16.0).height(16.0).fill(amane::Image::contain(path)),
+            None => Rectangle::new().width(16.0).height(16.0).radius(0.0).fill(t.faint),
+        };
+
+        icons.push(Box::new(
+            Rectangle::new()
+                .width(22.0)
+                .height(22.0)
+                .align_child(Center, Center)
+                .cursor(amane::Pointer)
+                .on_click({
+                    let monitor = name.to_string();
+
+                    move |button| crate::tray::click(id, button, &monitor)
+                })
+                .child(picture),
+        ));
+    }
+
+    // an empty tray takes no room
+    if icons.is_empty() {
+        return Rectangle::new().width(0.0).height(1.0);
+    }
+
+    let width = icons.len() as f32 * 22.0 + (icons.len() as f32 - 1.0) * 4.0 + 18.0;
+
+    chip("tray", t, width, Row::new(icons).gap(4.0).align(Center))
+}
+
+fn cpu(t: &Theme, name: &str) -> Rectangle {
+    let cpu = Cpu::read();
+
+    chip(
+        "cpu",
+        t,
+        STAT,
+        Row::new(children![icon("\u{f4bc}", 13.0, t.accent), label(format!("{}%", cpu.percent()), 12.0, t.fg)])
+            .gap(6.0)
+            .align(Center),
+    )
+    .on_click(toggle_on(name, Which::System))
+}
+
+fn memory(t: &Theme, name: &str) -> Rectangle {
+    let memory = Memory::read();
+
+    chip(
+        "memory",
+        t,
+        STAT,
+        Row::new(children![icon("\u{f035b}", 13.0, t.accent), label(format!("{}%", memory.percent()), 12.0, t.fg)])
+            .gap(6.0)
+            .align(Center),
+    )
+    .on_click(toggle_on(name, Which::System))
+}
+
+fn audio(t: &Theme, name: &str) -> Rectangle {
+    let audio = Audio::read();
+
+    let glyph = if Level::Output.muted(audio.muted()) { "\u{f026}" } else { "\u{f028}" };
+
+    chip(
+        "audio",
+        t,
+        STAT,
+        Row::new(children![icon(glyph, 13.0, t.accent), label(format!("{}%", Level::Output.percent(audio.volume(), audio.muted())), 12.0, t.fg)])
+            .gap(6.0)
+            .align(Center),
+    )
+    .on_click(toggle_on(name, Which::Audio))
+    // up (negative) raises it, five percent a notch however many small events the notch is made of
+    .on_scroll(|scroll| crate::volume::scroll_output(crate::ui::wheel_steps(-scroll.y)))
+}
+
+// a plain icon: showing whether something is connected would keep Bluetooth polled all the time (see btstate.rs)
+fn bluetooth(t: &Theme, name: &str) -> Rectangle {
+    chip("bluetooth", t, SQUARE, icon("\u{f293}", 13.0, t.dim)).on_click(toggle_on(name, Which::Bluetooth))
+}
+
+fn network(t: &Theme, name: &str) -> Rectangle {
+    let network = Network::read();
+
+    // on Wi-Fi the bars follow the signal, with a warning mark while the network doesn't reach the internet, and an
+    // empty outline means a network is being joined
+    let (glyph, color) = match network.link() {
+        Link::Wifi => (crate::wifi::glyph(network.strength(), network.internet()), if network.internet() { t.accent } else { t.dim }),
+        Link::Offline if network.connecting() => ("\u{f092f}", t.dim),
+        Link::Offline if !network.wifi_enabled() => ("\u{f092e}", t.faint),
+        Link::Offline => ("\u{f05aa}", t.faint),
+        _ => ("\u{f0200}", if network.internet() { t.accent } else { t.dim }),
+    };
+
+    chip("network", t, SQUARE, icon(glyph, 14.0, color))
+        .on_click(toggle_on(name, Which::Network))
+}
+
+fn bell(t: &Theme, name: &str) -> Rectangle {
+    let count = Notifications::read().list().len();
+
+    chip(
+        "bell",
+        t,
+        bell_width(count),
+        Row::new(children![
+            icon("\u{f0f3}", 13.0, if count > 0 { t.accent } else { t.dim }),
+            label(if count > 0 { count.to_string() } else { String::new() }, 12.0, t.fg),
+        ])
+        .gap(6.0)
+        .align(Center),
+    )
+    .on_click(toggle_on(name, Which::Notifications))
+}
+
+fn power(t: &Theme, name: &str) -> Rectangle {
+    chip("power", t, SQUARE, icon("\u{f011}", 13.0, t.red)).on_click(toggle_on(name, Which::Power))
+}
+
+fn toggle_on(name: &str, which: Which) -> impl Fn(amane::Button) + 'static {
+    let name = name.to_string();
+
+    move |_| panels::toggle(which, &name)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Slot {
+    Tray,
+    Audio,
+    Bluetooth,
+    Network,
+    Power,
+    System, // the CPU and RAM chips both open it, lined up under the RAM chip
+}
+
+fn bell_width(count: usize) -> f32 {
+    if count > 0 { BELL_WITH_COUNT } else { SQUARE }
+}
+
+/// distance from the screen's right edge to the right edge of a chip, so a dropdown can line up under it
+pub fn right_edge(slot: Slot) -> i32 {
+    // the chips on the right in the order `view` puts them, last one first. the ones without a slot have no
+    // dropdown of their own (the bell opens the notification center on the other side)
+    let from_the_right = [
+        (Some(Slot::Power), SQUARE),
+        (None, bell_width(Notifications::read().list().len())),
+        (Some(Slot::Network), SQUARE),
+        (Some(Slot::Bluetooth), SQUARE),
+        (Some(Slot::Audio), STAT),
+        (Some(Slot::System), STAT), // memory
+        (None, STAT),               // cpu
+        (Some(Slot::Tray), 0.0), // as wide as its icons, but nothing is placed to its left
+    ];
+
+    let mut edge = PADDING;
+
+    for (item, width) in from_the_right {
+        if item == Some(slot) {
+            break;
+        }
+
+        edge += width + GAP;
+    }
+
+    edge as i32
+}
