@@ -26,8 +26,8 @@ use crate::theme::{Theme, hex, mix, over, themed, to_hsl};
  *     kde       ~/.local/share/color-schemes/Daru.colors, a colour scheme for KDE apps like Dolphin, and the same colours
  *               in ~/.config/kdeglobals, where Qt apps take them from with QT_QPA_PLATFORMTHEME=kde (plasma-integration).
  *               open ones are told the palette changed, as Plasma does, and recolour at once
- *     strata    ~/.config/strata/themes/daru.toml, a theme called "Daru" for the Strata file manager, which reloads it
- *               by itself
+ *     luciole   ~/.config/luciole/colors.toml, the palette of the Luciole file manager, which reloads it by itself. its
+ *               colour scheme stays on "auto", which reads this file
  *     btop      ~/.config/btop/themes/daru.theme, for btop, which is told to read its config again (SIGUSR2) and picks up
  *               the new colours at once. `color_theme = "daru"` in ~/.config/btop/btop.conf
  *     regreet   /var/lib/daru-greeter, the wallpaper and a stylesheet for ReGreet, the login screen under greetd
@@ -43,7 +43,7 @@ enum App {
     Foot,
     Zed,
     Kde,
-    Strata,
+    Luciole,
     Btop,
     Regreet,
 }
@@ -63,7 +63,7 @@ fn wanted() -> Vec<App> {
             "foot" => Some(App::Foot),
             "zed" => Some(App::Zed),
             "kde" => Some(App::Kde),
-            "strata" => Some(App::Strata),
+            "luciole" => Some(App::Luciole),
             "btop" => Some(App::Btop),
             "regreet" => Some(App::Regreet),
             _ => None,
@@ -138,8 +138,8 @@ pub fn export() {
                         palette_changed();
                     }
                 }
-                App::Strata => {
-                    write(&config("strata/themes/daru.toml"), &strata(colors));
+                App::Luciole => {
+                    write(&config("luciole/colors.toml"), &luciole(colors));
                 }
                 App::Btop => {
                     if write(&config("btop/themes/daru.theme"), &btop(colors)) {
@@ -311,7 +311,7 @@ fn gnome_accent(accent: Color) -> &'static str {
 
 /*
  * one of GNOME's interface settings: the accent, and whether apps should be dark or light ("color-scheme"), which
- * libadwaita apps follow at once, and Zed, Strata and others through the settings portal. only when it changes: every
+ * libadwaita apps follow at once, and Zed and others through the settings portal. only when it changes: every
  * change makes every libadwaita app restyle.
  *
  * through gsettings where it's installed. NixOS has no gsettings on the PATH but does have dconf's own tool, and
@@ -643,28 +643,46 @@ fn reload_ghostty() {
 }
 
 /*
- * Strata's nine colours, plus its code preview's. "muted" fills raised things like switches and table headers,
- * "highlight" the hovered and selected rows
+ * Luciole's palette, in Material's roles. the containers are the accent or signal colour washed into the background,
+ * as selected rows are elsewhere, and the hover a fainter wash of the accent rather than Luciole's own bright one
  */
-fn strata(c: &Colors) -> String {
+fn luciole(c: &Colors) -> String {
+    let wash = |color: Color, amount: f32| mix(c.background, color, amount);
+
+    let secondary = mix(c.accent, c.text, 0.4);
+
     let lines = [
-        ("background", c.background),
-        ("surface", c.surface),
-        ("text", c.text),
-        ("accent", c.accent),
-        ("danger", c.red),
-        ("muted", c.raised),
-        ("highlight", mix(c.background, c.accent, 0.35)),
-        ("border", c.border),
-        ("dim_text", c.dim),
-        ("syntax_keyword", c.purple),
-        ("syntax_string", c.green),
-        ("syntax_constant", c.orange),
-        ("syntax_type", c.yellow),
-        ("syntax_preprocessor", c.blue),
+        ("primary", c.accent),
+        ("on_primary", c.on_accent),
+        ("primary_container", wash(c.accent, 0.35)),
+        ("on_primary_container", c.text),
+        ("secondary", secondary),
+        ("on_secondary", c.background),
+        ("secondary_container", c.raised),
+        ("on_secondary_container", c.text),
+        ("tertiary", c.purple),
+        ("on_tertiary", c.background),
+        ("tertiary_container", wash(c.purple, 0.35)),
+        ("on_tertiary_container", c.text),
+        ("error", c.red),
+        ("on_error", c.background),
+        ("error_container", wash(c.red, 0.35)),
+        ("on_error_container", c.text),
+        ("surface", c.background),
+        ("surface_container_low", mix(c.background, c.surface, 0.5)),
+        ("surface_container", c.surface),
+        ("surface_container_high", c.raised),
+        ("surface_container_highest", mix(c.raised, c.text, 0.08)),
+        ("on_surface", c.text),
+        ("on_surface_variant", c.dim),
+        ("outline_variant", c.border),
+        ("hover", wash(c.accent, 0.22)),
+        ("on_hover", c.text),
+        ("shadow", Color::rgb(0, 0, 0)),
+        ("scrim", Color::rgb(0, 0, 0)),
     ];
 
-    let mut text = format!("# {HEADER}\n\nname = \"Daru\"\n");
+    let mut text = format!("# {HEADER}\n\n[colors]\n");
 
     for (key, color) in lines {
         text.push_str(&format!("{key} = \"{}\"\n", hex(color)));
@@ -1093,12 +1111,13 @@ mod tests {
     }
 
     #[test]
-    fn the_strata_theme_has_all_nine_colours() {
-        let theme = super::strata(&super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(230, 230, 230), Color::rgb(0xea, 0x70, 0x7c), false)));
+    fn the_luciole_palette_has_every_role() {
+        let theme = super::luciole(&super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(230, 230, 230), Color::rgb(0xea, 0x70, 0x7c), false)));
 
-        assert!(theme.contains("name = \"Daru\""));
+        assert!(theme.contains("\n[colors]\n"));
+        assert_eq!(theme.lines().filter(|line| line.contains(" = \"#")).count(), 28);
 
-        for key in ["background", "surface", "text", "accent", "danger", "muted", "highlight", "border", "dim_text"] {
+        for key in ["primary", "on_primary", "surface", "surface_container_highest", "on_surface", "outline_variant", "hover", "scrim"] {
             let line = theme.lines().find(|line| line.starts_with(&format!("{key} = "))).unwrap_or_else(|| panic!("no {key}"));
             let value = line.split('"').nth(1).unwrap();
 
