@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
-use amane::{Argument, Bus, Color, Service, Value};
+use amane::{Argument, Bus, Color, Service};
 
 use crate::theme::{Theme, hex, mix, over, themed, to_hsl};
 
@@ -17,7 +17,7 @@ use crate::theme::{Theme, hex, mix, over, themed, to_hsl};
  *               other apps read through the settings portal. `@import url("daru.css");` in ~/.config/gtk-4.0/gtk.css
  *     umbriel   ~/.config/umbriel/daru-colors.toml, the window borders, for `[include.optional] files =
  *               ["daru-colors.toml"]` in Umbriel's config. Umbriel is asked to reload
- *     ghostty   ~/.config/ghostty/daru-colors, background, text, cursor and selection. Ghostty is asked to reload.
+ *     ghostty   ~/.config/ghostty/daru-colors, background, text, cursor and selection. Every open Ghostty is told to reload (SIGUSR2).
  *               `config-file = ?daru-colors` in Ghostty's config
  *     foot      ~/.config/foot/daru-colors.ini, the same colours as Ghostty's, for foot windows opened after the change
  *               (foot can't reload them), as a dark and a light theme: open windows do go over to the other one when
@@ -618,24 +618,12 @@ fn palette_changed() {
     Bus::session().emit("/KGlobalSettings", "org.kde.KGlobalSettings", "notifyChange", &[Argument::Int(0), Argument::Int(0)]);
 }
 
-// Ghostty reloads its config when asked over D-Bus, but only while it's running: asking would otherwise start it
+// Ghostty reads its config again on SIGUSR2. a signal reaches every Ghostty, also the ones started apart from the
+// first (each `ghostty` from a keybind is a process of its own) and the drop-down terminal, which D-Bus didn't. nothing
+// happens when none is running
 fn reload_ghostty() {
-    const NAME: &str = "com.mitchellh.ghostty";
-
-    let running = Bus::session()
-        .call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "NameHasOwner", &[Argument::Text(NAME.to_string())])
-        .list()
-        .first()
-        .is_some_and(Value::bool);
-
-    if !running {
-        return;
-    }
-
-    // its actions take an empty list and dictionary, which gdbus writes out more simply than Amane's arguments
-    let _ = Command::new("gdbus")
-        .args(["call", "--session", "--dest", NAME, "--object-path", "/com/mitchellh/ghostty"])
-        .args(["--method", "org.gtk.Actions.Activate", "reload-config", "[]", "{}"])
+    let _ = Command::new("pkill")
+        .args(["-USR2", "-x", "ghostty"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
