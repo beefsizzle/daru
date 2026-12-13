@@ -303,7 +303,7 @@ fn move_all(windows: &[String], index: u32, output: &str) {
         .map(|id| {
             let focus = format!("umbriel msg window-focus {id}");
 
-            format!("{focus} && umbriel msg window-move-to-workspace-silent {index} --output {output}")
+            format!("{focus} && umbriel msg window-move-to-workspace-silent --index {index} --output {output}")
         })
         .collect();
 
