@@ -45,18 +45,16 @@ impl Service for Logind {
 }
 
 /*
- * the lock is held by `systemd-inhibit` for as long as its command runs. the command waits for this process to exit
- * (`tail --pid`) instead of `sleep infinity`, so a restart, a crash or a kill releases the lock too, and no shell has
- * to clean up after another, which would also take the lock away from a second shell that's still running
+ * the lock is held by `systemd-inhibit` for as long as its command runs. the command is a `cat` reading a pipe only
+ * this process writes to, kept open in the child's stdin and never written. cat sleeps until the pipe closes, which
+ * the kernel does when this process ends however it ends, so a restart, a crash or a kill releases the lock too, and
+ * no shell has to clean up after another, which would also take the lock away from a second shell that's still
+ * running. unlike waiting for the pid with `tail --pid`, nothing wakes once a second to check
  */
 fn inhibit() -> Option<Child> {
-    let pid = std::process::id().to_string();
-
     Command::new("systemd-inhibit")
-        .args(["--what=sleep", "--who=amane-shell", "--why=lock the screen before sleeping", "--mode=delay", "tail", "--pid"])
-        .arg(pid)
-        .args(["-f", "/dev/null"])
-        .stdin(Stdio::null())
+        .args(["--what=sleep", "--who=amane-shell", "--why=lock the screen before sleeping", "--mode=delay", "cat"])
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -68,10 +66,10 @@ fn holding(inhibitor: &mut Option<Child>) -> bool {
     inhibitor.as_mut().is_some_and(|child| matches!(child.try_wait(), Ok(None)))
 }
 
-// `systemd-inhibit` runs its command as a child of its own, and killing only the parent leaves that child (a `tail`)
-// behind, one for every suspend. ending the child ends the parent too, and the lock goes with it
+// closing the pipe ends `cat`, which `systemd-inhibit` runs as a child of its own, so none is left behind after a
+// suspend. ending the parent as well lets the lock go without waiting for that
 fn release(inhibitor: &mut Child) {
-    let _ = Command::new("pkill").args(["-P", &inhibitor.id().to_string()]).status();
+    drop(inhibitor.stdin.take());
 
     let _ = inhibitor.kill();
     let _ = inhibitor.wait();
