@@ -14,6 +14,9 @@ const BUS: &str = "org.freedesktop.DBus";
 
 static NEXT_COOKIE: AtomicU32 = AtomicU32::new(1);
 
+// the owner of the bar's coffee cup hold. a name on the bus has a dot or starts with a colon, so no program can leave as it
+const COFFEE: &str = "coffee";
+
 /*
  * keeps the session awake while a game or a player asks for it. a controller's input goes straight to the game and
  * never reaches the compositor, so without this the session locked mid-game. programs ask org.freedesktop.ScreenSaver,
@@ -73,6 +76,22 @@ impl Service for ScreenSaver {
 }
 
 impl ScreenSaver {
+    // whether the bar's coffee cup keeps the session awake
+    pub fn awake(&self) -> bool {
+        self.holds.iter().any(|hold| hold.owner == COFFEE)
+    }
+
+    // the coffee cup holds the lock and the screens off like a game does, until it's clicked again
+    pub fn toggle_awake() {
+        let mut saver = Self::write();
+
+        if saver.awake() {
+            saver.let_go(|hold| hold.owner == COFFEE);
+        } else {
+            saver.take(COFFEE);
+        }
+    }
+
     fn take(&mut self, owner: &str) -> u32 {
         let cookie = NEXT_COOKIE.fetch_add(1, Ordering::Relaxed);
 

@@ -6,6 +6,7 @@ use amane::{
 
 use crate::clock::Clock;
 use crate::panels::{self, Which};
+use crate::screensaver::ScreenSaver;
 use crate::weather::{Weather, describe};
 use crate::theme::{Theme, alpha, theme};
 use crate::ui::{bold, chip, icon, label};
@@ -201,12 +202,15 @@ fn layout(t: &Theme, name: &str) -> Option<Rectangle> {
     )
 }
 
-// the clock pill: time and date, and the weather on its right once there is some
+// the clock pill: time and date, the weather on its right once there is some, and the coffee cup last
 const CLOCK_WIDTH: f32 = 150.0;
-const CLOCK_WIDTH_WITH_WEATHER: f32 = 226.0;
+const WEATHER_WIDTH: f32 = 76.0;
+const COFFEE_WIDTH: f32 = 30.0;
 
 fn clock_width() -> f32 {
-    if Weather::read().ready { CLOCK_WIDTH_WITH_WEATHER } else { CLOCK_WIDTH }
+    let weather = if Weather::read().ready { WEATHER_WIDTH } else { 0.0 };
+
+    CLOCK_WIDTH + weather + COFFEE_WIDTH
 }
 
 fn clock(t: &Theme, name: &str) -> Rectangle {
@@ -223,13 +227,22 @@ fn clock(t: &Theme, name: &str) -> Rectangle {
         parts.push(Box::new(label(crate::weather::degrees(weather.temp), 12.0, t.fg)));
     }
 
-    chip(
-        "clock",
-        t,
-        if weather.ready { CLOCK_WIDTH_WITH_WEATHER } else { CLOCK_WIDTH },
-        Row::new(parts).gap(10.0).align(Center),
-    )
-    .on_click(toggle_on(name, Which::Calendar))
+    parts.push(Box::new(coffee(t)));
+
+    chip("clock", t, clock_width(), Row::new(parts).gap(10.0).align(Center)).on_click(toggle_on(name, Which::Calendar))
+}
+
+// keeps the session from locking and the screens on while it's full, see screensaver.rs. a click on it doesn't open the calendar
+fn coffee(t: &Theme) -> Rectangle {
+    let (glyph, color) = if ScreenSaver::read().awake() { ("\u{f0176}", t.accent) } else { ("\u{f06ca}", t.dim) };
+
+    Rectangle::new()
+        .width(COFFEE_WIDTH - 10.0)
+        .height(22.0)
+        .align_child(Center, Center)
+        .cursor(amane::Pointer)
+        .on_click(|_| ScreenSaver::toggle_awake())
+        .child(icon(glyph, 14.0, color))
 }
 
 fn tray(t: &Theme, name: &str) -> Rectangle {
