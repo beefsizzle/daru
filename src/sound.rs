@@ -52,10 +52,23 @@ pub struct App {
     pub sink: u32, // the Device::index it plays on
 }
 
+/*
+ * an output a sound card has but isn't playing through. a card plays through one profile at a time, and only that
+ * profile's output is a sink: a laptop's speakers and the screen on its HDMI are often one card, so with the speakers
+ * on, the HDMI isn't in `pactl list sinks` at all. picking one switches the card over, as GNOME's sound menu does
+ */
+#[derive(Clone, Default, PartialEq)]
+pub struct Switch {
+    pub card: String,        // what pactl calls the card
+    pub profile: String,     // the profile that plays through the output
+    pub description: String, // the output, and the screen's name when it's one
+}
+
 #[derive(Default, PartialEq)]
 pub struct Devices {
     pub sinks: Vec<Device>,
     pub sources: Vec<Device>,
+    pub switches: Vec<Switch>,
     pub default_sink: String,
     pub default_source: String,
     pub apps: Vec<App>,
@@ -87,6 +100,180 @@ fn list(kind: &str) -> Vec<Device> {
     devices.retain(|device| !device.name.is_empty() && !device.name.ends_with(".monitor"));
 
     devices
+}
+
+// one card as `pactl list cards` prints it, with what a Switch needs
+#[derive(Default)]
+struct Card {
+    name: String,
+    active: String,
+    profiles: Vec<(String, u32)>, // the ones available, with their priority
+    ports: Vec<Port>,
+}
+
+#[derive(Default)]
+struct Port {
+    name: String,
+    description: String,
+    product: String,       // device.product.name, which the port of a plugged-in screen has: "SAMSUNG"
+    plugged: bool,         // anything but "not available", as speakers are "availability unknown"
+    profiles: Vec<String>, // the profiles it plays in
+}
+
+/*
+ * a block per card: "Card #52", then "\tName: ...", "\tActive Profile: ...", and under "\tProfiles:" a line each like
+ * "\t\toutput:hdmi-stereo: Digital Stereo (HDMI) Output (sinks: 1, sources: 0, priority: 5900, available: yes)". under
+ * "\tPorts:" a line each like "\t\thdmi-output-0: HDMI / DisplayPort (type: HDMI, ..., available)", with
+ * `device.product.name = "SAMSUNG"` and "Part of profile(s): output:hdmi-stereo, ..." deeper in
+ */
+fn cards(text: &str) -> Vec<Card> {
+    let mut cards: Vec<Card> = Vec::new();
+
+    let mut section = "";
+
+    for line in text.lines() {
+        if line.starts_with("Card #") {
+            cards.push(Card::default());
+
+            continue;
+        }
+
+        let Some(card) = cards.last_mut() else { continue };
+
+        let depth = line.len() - line.trim_start_matches('\t').len();
+
+        let line = line.trim();
+
+        match depth {
+            1 => {
+                if let Some(name) = line.strip_prefix("Name: ") {
+                    card.name = name.to_string();
+                } else if let Some(active) = line.strip_prefix("Active Profile: ") {
+                    card.active = active.to_string();
+                }
+
+                section = line;
+            }
+            2 if section == "Profiles:" => card.profiles.extend(profile(line)),
+            2 if section == "Ports:" => card.ports.extend(port(line)),
+            _ if section == "Ports:" => {
+                let Some(port) = card.ports.last_mut() else { continue };
+
+                if let Some(product) = line.strip_prefix("device.product.name = ") {
+                    port.product = product.trim_matches('"').to_string();
+                } else if let Some(profiles) = line.strip_prefix("Part of profile(s): ") {
+                    port.profiles = profiles.split(", ").map(String::from).collect();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    cards
+}
+
+// a profile's line, when it's available. its name has colons in it but never a colon and a space
+fn profile(line: &str) -> Option<(String, u32)> {
+    let (name, rest) = line.split_once(": ")?;
+
+    let details = &rest[rest.rfind("(sinks: ")?..];
+
+    if !details.contains("available: yes") {
+        return None;
+    }
+
+    let priority = details.split("priority: ").nth(1)?.split(',').next()?.trim().parse().ok()?;
+
+    Some((name.to_string(), priority))
+}
+
+// a port's line: its name, what a person calls it, and whether it's plugged in, the last thing in the brackets
+fn port(line: &str) -> Option<Port> {
+    let (name, rest) = line.split_once(": ")?;
+
+    let open = rest.rfind(" (type: ")?;
+
+    let availability = rest[open..].trim_end_matches(')').rsplit(", ").next()?;
+
+    Some(Port {
+        name: name.to_string(),
+        description: rest[..open].to_string(),
+        plugged: availability != "not available",
+        ..Port::default()
+    })
+}
+
+// the microphone part of a profile, like "input:analog-stereo" in "output:hdmi-stereo+input:analog-stereo"
+fn input_of(profile: &str) -> Option<&str> {
+    profile.split('+').find(|part| part.starts_with("input:"))
+}
+
+/*
+ * the outputs the cards could switch to: plugged in, and not in the profile playing now. each takes the profile for
+ * it that keeps the card's microphone as it is, and of those the one the card ranks highest (stereo over surround)
+ */
+fn switches(cards: &[Card]) -> Vec<Switch> {
+    let mut switches: Vec<Switch> = Vec::new();
+
+    for card in cards {
+        let keep = input_of(&card.active);
+
+        for port in &card.ports {
+            if !port.name.contains("output") || !port.plugged || port.profiles.contains(&card.active) {
+                continue;
+            }
+
+            let best = card
+                .profiles
+                .iter()
+                .filter(|(name, _)| port.profiles.contains(name))
+                .max_by_key(|(name, priority)| (input_of(name) == keep, *priority));
+
+            let Some((profile, _)) = best else { continue };
+
+            // headphones and speakers can share a profile, and one row for it is enough
+            if switches.iter().any(|switch| switch.card == card.name && &switch.profile == profile) {
+                continue;
+            }
+
+            let description =
+                if port.product.is_empty() { port.description.clone() } else { format!("{} · {}", port.description, port.product) };
+
+            switches.push(Switch { card: card.name.clone(), profile: profile.clone(), description });
+        }
+    }
+
+    switches
+}
+
+/*
+ * switches the card, then makes its new output the default once it's there. the old output goes with the switch, and
+ * the new one turns up a moment later, named after the card ("alsa_card.x" plays on "alsa_output.x.hdmi-stereo")
+ */
+fn switch_to(switch: &Switch) {
+    let Switch { card, profile, .. } = switch.clone();
+
+    std::thread::spawn(move || {
+        let sinks = || -> Vec<String> {
+            amane::output("pactl list short sinks").lines().filter_map(|line| line.split('\t').nth(1).map(String::from)).collect()
+        };
+
+        let before = sinks();
+
+        let _ = Command::new("pactl").args(["set-card-profile", &card, &profile]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+
+        let prefix = format!("{}.", card.replacen("_card.", "_output.", 1));
+
+        for _ in 0..20 {
+            if let Some(sink) = sinks().into_iter().find(|sink| sink.starts_with(&prefix) && !before.contains(sink)) {
+                let _ = Command::new("pactl").args(["set-default-sink", &sink]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+
+                return;
+            }
+
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    });
 }
 
 // one stream as `pactl list sink-inputs` prints it
@@ -225,6 +412,7 @@ fn read_all() -> Devices {
     Devices {
         sinks: list("sink"),
         sources: list("source"),
+        switches: switches(&cards(&amane::output("LC_ALL=C pactl list cards"))),
         default_sink: amane::output("pactl get-default-sink").trim().to_string(),
         default_source: amane::output("pactl get-default-source").trim().to_string(),
         apps: apps(),
@@ -448,13 +636,14 @@ struct Block<'a> {
     changed: fn(f32),
     scrolled: fn(i32),
     devices: &'a [Device],
+    switches: &'a [Switch],
     default: &'a str,
     kind: &'static [&'static str],
 }
 
 // the slider row and the devices under it
 fn block(t: &Theme, block: &Block) -> (Column, f32) {
-    let Block { title, id, glyph_on, glyph_off, percent, muted, mute, changed, scrolled, devices, default, kind } = *block;
+    let Block { title, id, glyph_on, glyph_off, percent, muted, mute, changed, scrolled, devices, switches, default, kind } = *block;
 
     let level = f32::from(percent) / 100.0;
 
@@ -478,6 +667,17 @@ fn block(t: &Theme, block: &Block) -> (Column, f32) {
         let name = device.name.clone();
 
         rows.push(Box::new(device_row(t, &format!("{id}-{index}"), device, device.name == default, move || run(kind, name.clone()))));
+    }
+
+    // then the outputs a card has to switch over for, in the room that's left
+    let room = MAX_DEVICES.saturating_sub(rows.len());
+
+    for (index, switch) in switches.iter().take(room).enumerate() {
+        let shown = Device { description: switch.description.clone(), ..Device::default() };
+
+        let switch = switch.clone();
+
+        rows.push(Box::new(device_row(t, &format!("{id}-switch-{index}"), &shown, false, move || switch_to(&switch))));
     }
 
     let count = rows.len() as f32;
@@ -624,6 +824,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
             changed: volume::drag_output,
             scrolled: volume::scroll_output,
             devices: &devices.sinks,
+            switches: &devices.switches,
             default: &devices.default_sink,
             kind: &["set-default-sink"],
         },
@@ -642,6 +843,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
             changed: volume::drag_input,
             scrolled: volume::scroll_input,
             devices: &devices.sources,
+            switches: &[],
             default: &devices.default_source,
             kind: &["set-default-source"],
         },
@@ -668,3 +870,72 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         )
 }
 
+
+#[cfg(test)]
+mod tests {
+    use super::{cards, switches};
+
+    // the laptop's card as `LC_ALL=C pactl list cards` prints it (cut down), a screen plugged into its first HDMI
+    fn card(active: &str) -> String {
+        [
+            "Card #52",
+            "\tName: alsa_card.pci-0000_00_1f.3",
+            "\tProperties:",
+            "\t\tdevice.product.name = \"Sunrise Point-LP HD Audio\"",
+            "\tProfiles:",
+            "\t\toff: Off (sinks: 0, sources: 0, priority: 0, available: yes)",
+            "\t\toutput:analog-stereo+input:analog-stereo: Analog Stereo Duplex (sinks: 1, sources: 1, priority: 6565, available: yes)",
+            "\t\toutput:analog-stereo: Analog Stereo Output (sinks: 1, sources: 0, priority: 6500, available: yes)",
+            "\t\toutput:hdmi-stereo+input:analog-stereo: Digital Stereo (HDMI) Output + Analog Stereo Input (sinks: 1, sources: 1, priority: 5965, available: yes)",
+            "\t\toutput:hdmi-stereo: Digital Stereo (HDMI) Output (sinks: 1, sources: 0, priority: 5900, available: yes)",
+            "\t\toutput:hdmi-stereo-extra1+input:analog-stereo: Digital Stereo (HDMI 2) Output + Analog Stereo Input (sinks: 1, sources: 1, priority: 5765, available: no)",
+            "\t\toutput:hdmi-surround+input:analog-stereo: Digital Surround 5.1 (HDMI) Output + Analog Stereo Input (sinks: 1, sources: 1, priority: 865, available: yes)",
+            &format!("\tActive Profile: {active}"),
+            "\tPorts:",
+            "\t\tanalog-input-internal-mic: Internal Microphone (type: Mic, priority: 8900, latency offset: 0 usec, availability group: Legacy 1, availability unknown)",
+            "\t\t\tPart of profile(s): output:analog-stereo+input:analog-stereo, output:hdmi-stereo+input:analog-stereo",
+            "\t\tanalog-output-speaker: Speakers (type: Speaker, priority: 10000, latency offset: 0 usec, availability group: Legacy 3, availability unknown)",
+            "\t\t\tProperties:",
+            "\t\t\t\tport.type = \"speaker\"",
+            "\t\t\tPart of profile(s): output:analog-stereo, output:analog-stereo+input:analog-stereo",
+            "\t\tanalog-output-headphones: Headphones (type: Headphones, priority: 9900, latency offset: 0 usec, availability group: Legacy 4, not available)",
+            "\t\t\tPart of profile(s): output:analog-stereo, output:analog-stereo+input:analog-stereo",
+            "\t\thdmi-output-0: HDMI / DisplayPort (type: HDMI, priority: 5900, latency offset: 0 usec, availability group: Legacy 5, available)",
+            "\t\t\tProperties:",
+            "\t\t\t\tdevice.product.name = \"SAMSUNG\"",
+            "\t\t\tPart of profile(s): output:hdmi-stereo, output:hdmi-stereo+input:analog-stereo, output:hdmi-surround+input:analog-stereo",
+            "\t\thdmi-output-1: HDMI / DisplayPort 2 (type: HDMI, priority: 5800, latency offset: 0 usec, availability group: Legacy 6, not available)",
+            "\t\t\tPart of profile(s): output:hdmi-stereo-extra1, output:hdmi-stereo-extra1+input:analog-stereo",
+        ]
+        .join("\n")
+    }
+
+    #[test]
+    fn the_screen_is_offered_while_the_speakers_play() {
+        let found = switches(&cards(&card("output:analog-stereo+input:analog-stereo")));
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].card, "alsa_card.pci-0000_00_1f.3");
+        assert_eq!(found[0].description, "HDMI / DisplayPort · SAMSUNG");
+
+        // stereo over surround, and the microphone stays
+        assert_eq!(found[0].profile, "output:hdmi-stereo+input:analog-stereo");
+    }
+
+    #[test]
+    fn the_speakers_are_offered_while_the_screen_plays() {
+        let found = switches(&cards(&card("output:hdmi-stereo+input:analog-stereo")));
+
+        // the headphones aren't plugged in, and the empty second HDMI isn't offered
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].description, "Speakers");
+        assert_eq!(found[0].profile, "output:analog-stereo+input:analog-stereo");
+    }
+
+    #[test]
+    fn a_card_without_a_microphone_profile_stays_without_one() {
+        let found = switches(&cards(&card("output:analog-stereo")));
+
+        assert_eq!(found[0].profile, "output:hdmi-stereo");
+    }
+}
