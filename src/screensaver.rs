@@ -12,6 +12,22 @@ const PATH: &str = "/org/freedesktop/ScreenSaver";
 
 const BUS: &str = "org.freedesktop.DBus";
 
+// what this has, for programs that ask before they call, as Qt's do: without an answer they wait 25 seconds
+const DESCRIPTION: &str = r#"  <interface name="org.freedesktop.ScreenSaver">
+    <method name="Inhibit">
+      <arg name="application_name" type="s" direction="in"/>
+      <arg name="reason_for_inhibit" type="s" direction="in"/>
+      <arg name="cookie" type="u" direction="out"/>
+    </method>
+    <method name="UnInhibit">
+      <arg name="cookie" type="u" direction="in"/>
+    </method>
+    <method name="GetActive">
+      <arg type="b" direction="out"/>
+    </method>
+  </interface>
+"#;
+
 static NEXT_COOKIE: AtomicU32 = AtomicU32::new(1);
 
 // the owner of the bar's coffee cup hold. a name on the bus has a dot or starts with a colon, so no program can leave as it
@@ -45,12 +61,15 @@ impl Service for ScreenSaver {
         // watched before owning the name, so no early call is missed
         let methods = bus.methods(PATH, INTERFACE);
         let properties = bus.methods(PATH, "org.freedesktop.DBus.Properties");
+        let introspection = bus.introspection(PATH);
         let departures = bus.signals("org.freedesktop.DBus", "NameOwnerChanged");
 
         // something else already answers, like KDE's own screen locker, and then keeping the session awake is its job
         if !bus.own(NAME) {
             return;
         }
+
+        introspection.describe(DESCRIPTION);
 
         thread::spawn(move || properties.for_each(|method| answer_properties(&method)));
 
