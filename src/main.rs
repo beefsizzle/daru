@@ -22,6 +22,7 @@ mod nixupdates;
 mod notify;
 mod netinfo;
 mod netpanel;
+mod paints;
 mod panels;
 mod recolor;
 mod schemes;

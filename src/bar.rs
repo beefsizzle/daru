@@ -48,7 +48,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     .align(Center);
 
     // a Row places its children at the top, so the clock gets the same vertical centering as the sides
-    let middle = Rectangle::new().width(clock_width()).height(Parent).align_child(Center, Center).child(clock(&on(t.pink), &name));
+    let middle = Rectangle::new().width(clock_width()).height(Parent).align_child(Center, Center).child(clock(&on(t.lead), &name));
 
     let mut chips: Vec<Box<dyn Widget>> = children![
         tray(&t, &name),

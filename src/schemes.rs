@@ -139,6 +139,7 @@ impl Scheme {
             line: fg,
             shade: fg,
             ink: INK,
+            lead: pink,
             coral,
             sun,
             teal,

@@ -25,7 +25,7 @@ pub const PANEL_RADIUS: f32 = 14.0;
  *  - content, everything drawn on them, which fades: `surface` (chips and cards) and `surface_hi` (the same,
  *    hovered), `border` for hairlines, the text colors `fg`, `dim` and `faint`, `accent` with `accent_soft` (a tint
  *    for active chips) and `on_accent` (text on an accent fill), and `red` and `yellow` for warnings. then the
- *    outline (`line`), the hard shadows (`shade`), and the bright fills `coral` to `tang`, which are only ever drawn
+ *    outline (`line`), the hard shadows (`shade`), and the bright fills `lead` (one of the others) to `tang`, which are only ever drawn
  *    with `ink` on them (see `tinted`)
  */
 macro_rules! theme {
@@ -50,7 +50,7 @@ macro_rules! theme {
 
 theme! {
     background { glass, panel }
-    content { surface, surface_hi, border, fg, dim, faint, accent, accent_soft, on_accent, red, yellow, green, blue, purple, orange, line, shade, ink, coral, sun, teal, sky, pink, tang }
+    content { surface, surface_hi, border, fg, dim, faint, accent, accent_soft, on_accent, red, yellow, green, blue, purple, orange, line, shade, ink, lead, coral, sun, teal, sky, pink, tang }
 }
 
 impl Theme {
@@ -107,7 +107,7 @@ impl Theme {
             glass: background,
             panel: background,
             surface,
-            surface_hi: if light { mix(surface, self.sun, 0.45) } else { mix(surface, self.fg, 0.14) },
+            surface_hi: if light { mix(surface, self.sun, 0.32) } else { mix(surface, self.fg, 0.14) },
             border: self.fg,
             dim: alpha(self.fg, 0.76),
             faint: alpha(self.fg, 0.60),
@@ -121,6 +121,11 @@ impl Theme {
 
 /// what's written on the bright fills, the warm black of printing ink
 pub const INK: Color = Color::rgb(0x17, 0x13, 0x0f);
+
+/// the warm white of the paper under it. every wallpaper gets this one rather than a white with a tint of its own: a
+/// blue picture's comes out cold and grey next to the paints. it's the panels in the light mode, and the text and
+/// outlines in the dark one
+pub const PAPER: Color = Color::rgb(0xf7, 0xe9, 0xd3);
 
 pub fn alpha(color: Color, amount: f32) -> Color {
     Color::rgba(color.red(), color.green(), color.blue(), (amount.clamp(0.0, 1.0) * 255.0) as u8)
@@ -157,20 +162,19 @@ pub fn themed(light: bool) -> Theme {
 pub fn from_wallpaper(light: bool) -> Theme {
     let palette = Palette::read();
 
-    derive(palette.background(), palette.foreground(), palette.accent(), light)
+    derive(palette.background(), palette.accent(), palette.colors(), light)
 }
 
 /*
  * every role has a fixed lightness, and the wallpaper only lends its hues (and some of its saturation). mixing the
  * wallpaper's own colours toward black and white makes the bar's depth and contrast depend on the picture: a wallpaper
  * whose darkest colour is a mid grey gives a light bar with weak text. this way every wallpaper reads the same and
- * only the colour changes
+ * only the colour changes. the light mode's whites don't even take the hue, see `PAPER`
  */
 struct Tones {
     background: f32, // the glass and panels
     surface: f32,    // chips and cards
     surface_hi: f32, // the same, hovered
-    text: f32,
     accent: f32,    // read as text on the background
     on_accent: f32, // text on an accent fill
     signal: f32,    // red and yellow
@@ -178,22 +182,22 @@ struct Tones {
     panel: f32,
 }
 
-const DARK: Tones = Tones { background: 0.075, surface: 0.15, surface_hi: 0.22, text: 0.92, accent: 0.68, on_accent: 0.12, signal: 0.70, glass: 0.62, panel: 0.78 };
+const DARK: Tones = Tones { background: 0.075, surface: 0.15, surface_hi: 0.22, accent: 0.68, on_accent: 0.12, signal: 0.70, glass: 0.62, panel: 0.78 };
 
 /*
- * the light mode: a soft grey like a macOS or Windows 11 window rather than white, with nearly white chips, as
- * Windows has its cards. chips darker than the panels were tried first and vanished on the bar: what shows through
+ * the light mode: cream paper (see `PAPER`, whose own lightness `background` is) rather than white, with nearly white
+ * chips. chips darker than the panels were tried first and vanished on the bar: what shows through
  * the glass pulls it down to their lightness when the wallpaper is dark. lighter ones stand out on the bar whatever
  * is behind it. a hovered chip is a step darker, where the dark mode's is a step lighter. the glass is more solid
  * than the dark one, or a dark wallpaper turns the bar a muddy mid grey.
  *
  * the accent and the signal colours only start at their lightness here: a yellow has to be far darker than a blue to
  * read on a light background, so each is darkened until it does (see `readable`) on LIGHT_UNDER, about the darkest
- * they're written on: the bar's glass with a dark wallpaper behind it
+ * they're written on, which is a hovered chip
  */
-const LIGHT: Tones = Tones { background: 0.93, surface: 0.975, surface_hi: 0.915, text: 0.10, accent: 0.45, on_accent: 0.97, signal: 0.45, glass: 0.88, panel: 0.92 };
+const LIGHT: Tones = Tones { background: 0.898, surface: 0.965, surface_hi: 0.915, accent: 0.45, on_accent: 0.97, signal: 0.45, glass: 0.88, panel: 0.92 };
 
-const LIGHT_UNDER: f32 = 0.86;
+const LIGHT_UNDER: f32 = 0.82;
 
 /// the least contrast text needs to read (WCAG's AA), which light colours are darkened to
 pub const READS: f32 = 4.5;
@@ -212,12 +216,14 @@ pub const SEEDS: [Color; 6] = [
     Color::rgb(0xff, 0x9e, 0x64),
 ];
 
-pub fn derive(background: Color, foreground: Color, accent: Color, light: bool) -> Theme {
+/// `colors` is the whole palette, which the bright fills are mixed from (see paints.rs)
+pub fn derive(background: Color, accent: Color, colors: &[Color], light: bool) -> Theme {
     let tones = if light { &LIGHT } else { &DARK };
 
-    let base = |lightness: f32| relit(background, lightness, 0.0, 0.35);
+    // the dark mode's background takes the wallpaper's hue, the light mode's is paper
+    let base = |lightness: f32| if light { relit(PAPER, lightness, 0.0, 1.0) } else { relit(background, lightness, 0.0, 0.35) };
 
-    let fg = relit(foreground, tones.text, 0.0, 0.12);
+    let fg = if light { INK } else { PAPER };
 
     // a light accent and the signal colours read on the darkest thing they're written on
     let under = base(LIGHT_UNDER);
@@ -229,7 +235,7 @@ pub fn derive(background: Color, foreground: Color, accent: Color, light: bool) 
     let (glass, panel) = backgrounds(base(tones.background), light);
 
     // the bright fills are as light in both modes, as they always have ink on them
-    let [coral, sun, teal, sky, pink, tang] = signals(relit(accent, DARK.accent, 0.45, 0.82), base(DARK.background), false);
+    let crate::paints::Paints { five: [sun, teal, sky, pink, tang], lead } = crate::paints::paints(colors);
 
     Theme {
         glass,
@@ -252,7 +258,8 @@ pub fn derive(background: Color, foreground: Color, accent: Color, light: bool) 
         line: fg,
         shade: fg,
         ink: INK,
-        coral,
+        lead,
+        coral: crate::paints::CORAL,
         sun,
         teal,
         sky,
@@ -384,18 +391,18 @@ fn from_hsl(hue: f32, saturation: f32, lightness: f32) -> Color {
 
 #[cfg(test)]
 pub mod tests {
-    use super::{Color, DARK, LIGHT, READS, contrast, derive, from_hsl, readable, to_hsl};
+    use super::{Color, DARK, LIGHT, PAPER, READS, contrast, derive, from_hsl, readable, to_hsl};
 
     fn opaque(color: Color) -> Color {
         Color::rgb(color.red(), color.green(), color.blue())
     }
 
     // wallpapers of every kind: a dark desert, a pale grey, a vivid magenta, and a black and white one
-    const WALLPAPERS: [(Color, Color, Color); 4] = [
-        (Color::rgb(0x2a, 0x1a, 0x10), Color::rgb(0xf0, 0xd0, 0xa0), Color::rgb(0xe0, 0x90, 0x40)),
-        (Color::rgb(0x88, 0x88, 0x8c), Color::rgb(0xee, 0xee, 0xee), Color::rgb(0x70, 0x90, 0xb0)),
-        (Color::rgb(0x40, 0x00, 0x30), Color::rgb(0xff, 0xc0, 0xf0), Color::rgb(0xff, 0x00, 0xc0)),
-        (Color::rgb(0x00, 0x00, 0x00), Color::rgb(0xff, 0xff, 0xff), Color::rgb(0x80, 0x80, 0x80)),
+    const WALLPAPERS: [(Color, Color); 4] = [
+        (Color::rgb(0x2a, 0x1a, 0x10), Color::rgb(0xe0, 0x90, 0x40)),
+        (Color::rgb(0x88, 0x88, 0x8c), Color::rgb(0x70, 0x90, 0xb0)),
+        (Color::rgb(0x40, 0x00, 0x30), Color::rgb(0xff, 0x00, 0xc0)),
+        (Color::rgb(0x00, 0x00, 0x00), Color::rgb(0x80, 0x80, 0x80)),
     ];
 
     #[test]
@@ -413,8 +420,8 @@ pub mod tests {
     #[test]
     fn every_wallpaper_gets_the_same_depth() {
         for (light, tones) in [(false, &DARK), (true, &LIGHT)] {
-            for (background, foreground, accent) in WALLPAPERS {
-                let (_, _, lightness) = to_hsl(opaque(derive(background, foreground, accent, light).panel));
+            for (background, accent) in WALLPAPERS {
+                let (_, _, lightness) = to_hsl(opaque(derive(background, accent, &[accent], light).panel));
 
                 assert!((lightness - tones.background).abs() < 0.01, "panel lightness {lightness}");
             }
@@ -423,8 +430,8 @@ pub mod tests {
 
     #[test]
     fn text_and_accent_read_on_every_wallpaper() {
-        for (background, foreground, accent) in WALLPAPERS {
-            let theme = derive(background, foreground, accent, false);
+        for (background, accent) in WALLPAPERS {
+            let theme = derive(background, accent, &[accent], false);
             let panel = opaque(theme.panel);
 
             assert!(contrast(theme.fg, panel) >= 12.0, "text contrast {}", contrast(theme.fg, panel));
@@ -437,8 +444,8 @@ pub mod tests {
     // the light mode reads as well: on the panel, and on the chips at rest and hovered
     #[test]
     fn the_light_mode_reads_on_every_wallpaper() {
-        for (background, foreground, accent) in WALLPAPERS {
-            let theme = derive(background, foreground, accent, true);
+        for (background, accent) in WALLPAPERS {
+            let theme = derive(background, accent, &[accent], true);
 
             for under in [opaque(theme.panel), opaque(theme.surface), opaque(theme.surface_hi)] {
                 assert!(contrast(theme.fg, under) >= 12.0, "text contrast {}", contrast(theme.fg, under));
@@ -477,7 +484,7 @@ pub mod tests {
 
     #[test]
     fn fading_scales_every_colour() {
-        let theme = derive(WALLPAPERS[0].0, WALLPAPERS[0].1, WALLPAPERS[0].2, false);
+        let theme = derive(WALLPAPERS[0].0, WALLPAPERS[0].1, &[], false);
         let half = theme.faded(0.5);
 
         assert_eq!(half.fg.alpha(), 128);
@@ -490,12 +497,22 @@ pub mod tests {
     }
 
     #[test]
-    fn a_grey_wallpaper_stays_grey() {
-        for light in [false, true] {
-            let theme = derive(Color::rgb(0x50, 0x50, 0x50), Color::rgb(0xdd, 0xdd, 0xdd), Color::rgb(0x99, 0x99, 0x99), light);
-            let panel = opaque(theme.panel);
+    fn a_grey_wallpaper_stays_grey_in_the_dark() {
+        let theme = derive(Color::rgb(0x50, 0x50, 0x50), Color::rgb(0x99, 0x99, 0x99), &[], false);
 
-            assert!(panel.red() == panel.green() && panel.green() == panel.blue(), "{panel:?}");
+        let panel = opaque(theme.panel);
+
+        assert!(panel.red() == panel.green() && panel.green() == panel.blue(), "{panel:?}");
+    }
+
+    #[test]
+    fn the_light_mode_is_paper_on_every_wallpaper() {
+        for (background, accent) in WALLPAPERS {
+            let panel = derive(background, accent, &[accent], true).panel;
+
+            for (channel, paper) in [(panel.red(), PAPER.red()), (panel.green(), PAPER.green()), (panel.blue(), PAPER.blue())] {
+                assert!(channel.abs_diff(paper) <= 1, "{panel:?}");
+            }
         }
     }
 }

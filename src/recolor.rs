@@ -1104,7 +1104,7 @@ mod tests {
 
     #[test]
     fn the_luciole_palette_has_every_role() {
-        let theme = super::luciole(&super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(230, 230, 230), Color::rgb(0xea, 0x70, 0x7c), false)));
+        let theme = super::luciole(&super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(0xea, 0x70, 0x7c), &[], false)));
 
         assert!(theme.contains("\n[colors]\n"));
         assert_eq!(theme.lines().filter(|line| line.contains(" = \"#")).count(), 28);
@@ -1119,7 +1119,7 @@ mod tests {
 
     #[test]
     fn the_greeter_stylesheet_defines_every_colour_it_uses() {
-        let colors = super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(230, 230, 230), Color::rgb(0xea, 0x70, 0x7c), false));
+        let colors = super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(0xea, 0x70, 0x7c), &[], false));
 
         let css = super::regreet(&colors);
 
@@ -1133,7 +1133,7 @@ mod tests {
 
     #[test]
     fn the_btop_theme_sets_every_colour_and_gradient() {
-        let colors = super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(230, 230, 230), Color::rgb(0xea, 0x70, 0x7c), false));
+        let colors = super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(0xea, 0x70, 0x7c), &[], false));
 
         let theme = super::btop(&colors);
 
@@ -1150,7 +1150,7 @@ mod tests {
 
     #[test]
     fn umbriel_gets_both_border_colours_with_alpha() {
-        let colors = super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(230, 230, 230), Color::rgb(0xea, 0x70, 0x7c), false));
+        let colors = super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(0xea, 0x70, 0x7c), &[], false));
 
         let file = super::umbriel(&colors);
 
@@ -1170,7 +1170,7 @@ mod tests {
 
     // the same wallpaper's colours, dark and light
     fn both() -> (super::Colors, super::Colors) {
-        let colors = |light: bool| super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(230, 230, 230), Color::rgb(0xea, 0x70, 0x7c), light));
+        let colors = |light: bool| super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(0xea, 0x70, 0x7c), &[], light));
 
         (colors(false), colors(true))
     }
