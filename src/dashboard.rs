@@ -7,7 +7,7 @@ use crate::nixupdates::NixUpdates;
 use crate::notify::Notify;
 use crate::panels::{self, Panels, Which};
 use crate::sys::{Sys, format_rate};
-use crate::theme::{Theme, alpha, mix};
+use crate::theme::{Theme, mix};
 use crate::ui::{ago, bold, chip, hover, icon, label, meter, round_button, set_hover, slider};
 use crate::volume::{self, Level};
 
@@ -18,7 +18,7 @@ const TILE_HEIGHT: f32 = 70.0;
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Dashboard, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
     // header 40, tiles 2 rows, volume 30, system 125, and the gaps between them
     let mut height = 28.0 + 40.0 + 14.0 + (TILE_HEIGHT * 2.0 + 10.0) + 14.0 + 30.0 + 14.0 + 125.0;
@@ -70,11 +70,11 @@ fn header(t: &Theme) -> Row {
     let avatar = Rectangle::new()
         .width(40.0)
         .height(40.0)
-        .radius(0.0)
-        .fill(t.accent_soft)
-        .border(1.5, alpha(t.accent, 0.5))
+        .radius(20.0)
+        .fill(t.sun)
+        .border(crate::theme::LINE, t.line)
         .align_child(Center, Center)
-        .child(bold(initial, 17.0, t.accent));
+        .child(bold(initial, 17.0, t.ink));
 
     Row::new(children![
         avatar,
@@ -128,18 +128,29 @@ fn tile(
 ) -> Rectangle {
     let hot = hover(id);
 
-    let fill = if active { mix(t.accent_soft, alpha(t.accent, 0.34), hot) } else { mix(t.surface, t.surface_hi, hot) };
+    // each one lights up in a colour of its own
+    let bright = match id {
+        "t-net" => t.teal,
+        "t-bt" => t.sky,
+        "t-dnd" => t.coral,
+        "t-mic" => t.tang,
+        _ => t.sun,
+    };
 
-    let tint = if active { t.accent } else { t.dim };
+    let t = &t.when(active, bright);
+
+    let fill = mix(t.surface, t.surface_hi, hot);
+
+    let tint = if active { t.fg } else { t.dim };
 
     let id = id.to_string();
 
     Rectangle::new()
         .width(TILE)
         .height(TILE_HEIGHT)
-        .radius(0.0)
+        .radius(crate::theme::CARD_RADIUS)
         .fill(fill)
-        .border(1.0, if active { alpha(t.accent, 0.35) } else { t.border })
+        .border(crate::theme::LINE, t.line)
         .padding(amane::Padding { top: 7.0, right: 11.0, bottom: 15.0, left: 11.0 })
         .align_child(Start, Start)
         .cursor(amane::Pointer)
@@ -280,11 +291,11 @@ fn volume(t: &Theme) -> Row {
 
 pub fn severity(t: &Theme, percent: f32) -> amane::Color {
     if percent > 90.0 {
-        t.red
+        t.coral
     } else if percent > 75.0 {
-        t.yellow
+        t.sun
     } else {
-        t.accent
+        t.teal
     }
 }
 
@@ -375,11 +386,11 @@ fn nix_updates(t: &Theme) -> Option<Row> {
     let badge = Rectangle::new()
         .width(30.0)
         .height(30.0)
-        .radius(0.0)
-        .fill(if updates { t.accent_soft } else { t.surface })
-        .border(1.0, if updates { alpha(t.accent, 0.35) } else { t.border })
+        .radius(crate::theme::RADIUS_SMALL)
+        .fill(if updates { t.sun } else { t.surface })
+        .border(crate::theme::LINE, t.line)
         .align_child(Center, Center)
-        .child(icon("\u{f313}", 14.0, if updates { t.accent } else { t.dim }));
+        .child(icon("\u{f313}", 14.0, if updates { t.ink } else { t.dim }));
 
     let width = INNER - 30.0 - NIX_BUTTON - 2.0 * 10.0;
 
@@ -391,7 +402,7 @@ fn nix_updates(t: &Theme) -> Option<Row> {
     ])
     .gap(2.0);
 
-    let button = chip("nix-update", t, NIX_BUTTON, label(if updates { "Update" } else { "Check" }, 11.5, if updates { t.accent } else { t.dim }))
+    let button = chip("nix-update", &t.when(updates, t.teal), NIX_BUTTON, label(if updates { "Update" } else { "Check" }, 11.5, if updates { t.ink } else { t.fg }))
         .on_click(move |_| {
             if updates {
                 panels::close();

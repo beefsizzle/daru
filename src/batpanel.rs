@@ -66,7 +66,7 @@ fn graph(t: &Theme, history: &History, width: f32) -> Row {
 fn charge_card(t: &Theme, history: &History, glyph: &str) -> Rectangle {
     let inner = INNER - 24.0;
 
-    Rectangle::new().width(INNER).height(CHARGE_CARD).fill(t.surface).border(1.0, t.border).padding(12.0).align_child(Start, Start).child(
+    Rectangle::new().width(INNER).height(CHARGE_CARD).radius(crate::theme::CARD_RADIUS).fill(t.surface).border(crate::theme::LINE, t.line).padding(12.0).align_child(Start, Start).child(
         Column::new(children![
             Row::new(children![
                 Row::new(children![icon(glyph, 11.0, t.accent), section("Charge", t)]).gap(7.0).align(Center),
@@ -84,7 +84,7 @@ fn charge_card(t: &Theme, history: &History, glyph: &str) -> Rectangle {
 
 // a half-width card: a small heading, a big number, and a line under it, as the network dropdown's speed cards
 fn card(t: &Theme, glyph: &str, caption: &str, value: String, note: String) -> Rectangle {
-    Rectangle::new().width((INNER - 10.0) / 2.0).height(CARD).fill(t.surface).border(1.0, t.border).padding(12.0).align_child(Start, Start).child(
+    Rectangle::new().width((INNER - 10.0) / 2.0).height(CARD).radius(crate::theme::CARD_RADIUS).fill(t.surface).border(crate::theme::LINE, t.line).padding(12.0).align_child(Start, Start).child(
         Column::new(children![
             Row::new(children![icon(glyph, 11.0, t.accent), section(caption, t)]).gap(7.0).align(Center),
             bold(value, 18.0, t.fg),
@@ -105,7 +105,7 @@ fn detail(t: &Theme, name: &str, value: String) -> Box<dyn Widget> {
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Battery, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
 
     let (percent, charging, full) = {
@@ -136,7 +136,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     };
 
     let header = Row::new(children![
-        Rectangle::new().width(HEADER).height(HEADER).fill(t.accent_soft).align_child(Center, Center).child(icon(glyph, 18.0, if low { t.red } else { t.accent })),
+        Rectangle::new().width(HEADER).height(HEADER).radius(crate::theme::CARD_RADIUS).fill(t.accent_soft).border(crate::theme::LINE, t.line).align_child(Center, Center).child(icon(glyph, 18.0, if low { t.red } else { t.accent })),
         Column::new(children![bold(format!("Battery \u{b7} {percent}%"), 14.0, if low { t.red } else { t.fg }), label(subtitle, 11.5, t.dim)]).gap(2.0),
     ])
     .gap(12.0)
@@ -144,10 +144,10 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
 
     // what goes in or comes out. running down, the number needs five minutes on battery, see battery::draw
     let rate = match (details.status.as_str(), details.charging, used) {
-        ("Charging", Some(watts), _) => card(&t, "\u{f0e7}", "Charging", format!("{watts:.1} W"), String::from("adding ions")),
-        ("Discharging", _, Some((watts, over))) => card(&t, "\u{f0e7}", "Using", format!("{watts:.1} W"), format!("avg draw last {}", span(over.as_secs_f64() / 3600.0))),
-        ("Discharging", _, None) => card(&t, "\u{f0e7}", "Using", String::from("\u{2013}"), String::from("after 5 min on battery")),
-        _ => card(&t, "\u{f1e6}", "Power", String::from("Plugged in"), String::from("not charging")),
+        ("Charging", Some(watts), _) => card(&t.tinted(t.sky), "\u{f0e7}", "Charging", format!("{watts:.1} W"), String::from("adding ions")),
+        ("Discharging", _, Some((watts, over))) => card(&t.tinted(t.sky), "\u{f0e7}", "Using", format!("{watts:.1} W"), format!("avg draw last {}", span(over.as_secs_f64() / 3600.0))),
+        ("Discharging", _, None) => card(&t.tinted(t.sky), "\u{f0e7}", "Using", String::from("\u{2013}"), String::from("after 5 min on battery")),
+        _ => card(&t.tinted(t.sky), "\u{f1e6}", "Power", String::from("Plugged in"), String::from("not charging")),
     };
 
     let health = card(
@@ -173,14 +173,14 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     }
 
     let mut parts: Vec<Box<dyn Widget>> =
-        vec![Box::new(header), Box::new(charge_card(&t, &history, glyph)), Box::new(Row::new(children![rate, health]).gap(10.0))];
+        vec![Box::new(header), Box::new(charge_card(&t.tinted(t.sun), &history, glyph)), Box::new(Row::new(children![rate, health]).gap(10.0))];
 
     let mut height = 28.0 + HEADER + 14.0 + CHARGE_CARD + 14.0 + CARD;
 
     if !rows.is_empty() {
         let card_height = rows.len() as f32 * DETAIL_ROW + (rows.len() as f32 - 1.0) * 6.0 + 24.0;
 
-        parts.push(Box::new(Rectangle::new().width(INNER).height(card_height).fill(t.surface).border(1.0, t.border).padding(12.0).child(Column::new(rows).gap(6.0))));
+        parts.push(Box::new(Rectangle::new().width(INNER).height(card_height).radius(crate::theme::CARD_RADIUS).fill(t.surface).border(crate::theme::LINE, t.line).padding(12.0).child(Column::new(rows).gap(6.0))));
 
         height += 14.0 + card_height;
     }

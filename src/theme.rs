@@ -3,9 +3,19 @@ use amane::{Color, Palette, Service};
 pub const TEXT_FONT: &str = "Adwaita Sans";
 pub const ICON_FONT: &str = "JetBrainsMono Nerd Font";
 
-// corner radii. the bar chips are square on purpose. Raise CHIP_RADIUS to round them again (13 is a full pill)
-pub const CHIP_RADIUS: f32 = 0.0;
-pub const RADIUS_SMALL: f32 = 0.0;
+/*
+ * the neobrutalist look: a thick outline around everything, flat solid colours, round corners, and a hard shadow with
+ * no blur, which is only a second rectangle behind the first. Amane's own `shadow` would start its heavy renderer (the
+ * one `meter` avoids too), and a blurred one is the wrong look anyway
+ */
+pub const LINE: f32 = 2.0; // the outline around chips, cards and panels
+pub const CHIP_SHADOW: f32 = 2.0; // how far a chip's shadow sticks out, which is also how far it moves when pressed
+pub const PANEL_SHADOW: f32 = 5.0;
+
+pub const CHIP_RADIUS: f32 = 8.0;
+pub const RADIUS_SMALL: f32 = 7.0;
+pub const CARD_RADIUS: f32 = 10.0;
+pub const PANEL_RADIUS: f32 = 14.0;
 
 /*
  * every color the shell uses, derived from the wallpaper through `Palette`. they're listed in two groups, so that
@@ -14,7 +24,9 @@ pub const RADIUS_SMALL: f32 = 0.0;
  *    more opaque. they stay solid while a panel fades in
  *  - content, everything drawn on them, which fades: `surface` (chips and cards) and `surface_hi` (the same,
  *    hovered), `border` for hairlines, the text colors `fg`, `dim` and `faint`, `accent` with `accent_soft` (a tint
- *    for active chips) and `on_accent` (text on an accent fill), and `red` and `yellow` for warnings
+ *    for active chips) and `on_accent` (text on an accent fill), and `red` and `yellow` for warnings. then the
+ *    outline (`line`), the hard shadows (`shade`), and the bright fills `coral` to `tang`, which are only ever drawn
+ *    with `ink` on them (see `tinted`)
  */
 macro_rules! theme {
     (background { $($solid:ident),* $(,)? } content { $($fading:ident),* $(,)? }) => {
@@ -38,7 +50,7 @@ macro_rules! theme {
 
 theme! {
     background { glass, panel }
-    content { surface, surface_hi, border, fg, dim, faint, accent, accent_soft, on_accent, red, yellow, green, blue, purple, orange }
+    content { surface, surface_hi, border, fg, dim, faint, accent, accent_soft, on_accent, red, yellow, green, blue, purple, orange, line, shade, ink, coral, sun, teal, sky, pink, tang }
 }
 
 impl Theme {
@@ -59,7 +71,56 @@ impl Theme {
 
         self.map_content(|color| Color::rgba(color.red(), color.green(), color.blue(), (f32::from(color.alpha()) * amount.max(0.0)).round() as u8))
     }
+
+    /// the same theme for something filled with one of the bright colours: the fill is its surface, and all that's
+    /// written on it is ink, in the dark mode too. a fading panel's ink is already faded, so its opacity carries over
+    pub fn tinted(&self, fill: Color) -> Theme {
+        let shown = f32::from(self.ink.alpha()) / 255.0;
+        let ink = |amount: f32| alpha(self.ink, amount * shown);
+        let white = Color::rgba(255, 255, 255, self.ink.alpha());
+
+        Theme {
+            surface: fill,
+            surface_hi: mix(fill, white, 0.45),
+            fg: ink(1.0),
+            dim: ink(0.80),
+            faint: ink(0.62),
+            accent: ink(1.0),
+            accent_soft: mix(fill, white, 0.45),
+            on_accent: fill,
+            ..*self
+        }
+    }
+
+    /// the theme for a row or tile that's chosen or switched on, tinted with `fill`, and this one as it is otherwise
+    pub fn when(&self, on: bool, fill: Color) -> Theme {
+        if on { self.tinted(fill) } else { *self }
+    }
+
+    // turns the translucent colours either kind of theme starts with into flat ones: solid backgrounds, a full
+    // strength outline, and stronger secondary text, since nothing is blurred behind it any more
+    pub fn flat(self, light: bool) -> Theme {
+        let background = Color::rgb(self.panel.red(), self.panel.green(), self.panel.blue());
+        let surface = over(self.surface, background);
+
+        Theme {
+            glass: background,
+            panel: background,
+            surface,
+            surface_hi: if light { mix(surface, self.sun, 0.45) } else { mix(surface, self.fg, 0.14) },
+            border: self.fg,
+            dim: alpha(self.fg, 0.76),
+            faint: alpha(self.fg, 0.60),
+            accent_soft: if light { self.pink } else { mix(background, self.pink, 0.40) },
+            line: self.fg,
+            shade: if light { self.fg } else { self.tang },
+            ..self
+        }
+    }
 }
+
+/// what's written on the bright fills, the warm black of printing ink
+pub const INK: Color = Color::rgb(0x17, 0x13, 0x0f);
 
 pub fn alpha(color: Color, amount: f32) -> Color {
     Color::rgba(color.red(), color.green(), color.blue(), (amount.clamp(0.0, 1.0) * 255.0) as u8)
@@ -167,6 +228,9 @@ pub fn derive(background: Color, foreground: Color, accent: Color, light: bool) 
 
     let (glass, panel) = backgrounds(base(tones.background), light);
 
+    // the bright fills are as light in both modes, as they always have ink on them
+    let [coral, sun, teal, sky, pink, tang] = signals(relit(accent, DARK.accent, 0.45, 0.82), base(DARK.background), false);
+
     Theme {
         glass,
         panel,
@@ -185,7 +249,17 @@ pub fn derive(background: Color, foreground: Color, accent: Color, light: bool) 
         blue,
         purple,
         orange,
+        line: fg,
+        shade: fg,
+        ink: INK,
+        coral,
+        sun,
+        teal,
+        sky,
+        pink,
+        tang,
     }
+    .flat(light)
 }
 
 /// the bar's glass and a panel's background in this colour, as see-through as the mode has them

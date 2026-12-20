@@ -1,5 +1,5 @@
 use amane::{
-    Center, Column, End, Full, Layer, LayerWindow, Monitor, Parent, Rectangle, Row, Service, Start,
+    Center, End, Full, Layer, LayerWindow, Monitor, Parent, Rectangle, Row, Service, Start,
     Vertical, Widget, Workspaces, Zone, Audio, Battery, Cpu, Link, Memory, Network, Notifications, children,
     Padding,
 };
@@ -12,7 +12,10 @@ use crate::theme::{Theme, alpha, theme};
 use crate::ui::{bold, chip, icon, label};
 use crate::volume::Level;
 
-pub const HEIGHT: f32 = 36.0;
+// there's no bar to see, only its pills floating over the wallpaper: as far from the screen's edge as from the windows
+// below, which Umbriel keeps its gap of 8 from what's reserved here
+const TOP: f32 = 8.0;
+pub const HEIGHT: f32 = TOP + crate::ui::CHIP + crate::theme::CHIP_SHADOW;
 
 // the sizes the chips on the right are laid out with. `right_edge` adds them up to find where a dropdown goes
 const PADDING: f32 = 8.0;
@@ -29,9 +32,12 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let t = theme();
     let name = monitor.name.clone();
 
-    let mut left: Vec<Box<dyn Widget>> = children![launcher(&t, &name), workspaces(&t, monitor)];
+    // every chip in a colour of its own, the ones that only list things (workspaces, apps, tray icons) in plain paper
+    let on = |fill: amane::Color| t.tinted(fill);
 
-    if let Some(layout) = layout(&t, &name) {
+    let mut left: Vec<Box<dyn Widget>> = children![launcher(&on(t.sun), &name), workspaces(&t, monitor)];
+
+    if let Some(layout) = layout(&on(t.tang), &name) {
         left.push(Box::new(layout));
     }
 
@@ -42,24 +48,24 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     .align(Center);
 
     // a Row places its children at the top, so the clock gets the same vertical centering as the sides
-    let middle = Rectangle::new().width(clock_width()).height(Parent).align_child(Center, Center).child(clock(&t, &name));
+    let middle = Rectangle::new().width(clock_width()).height(Parent).align_child(Center, Center).child(clock(&on(t.pink), &name));
 
     let mut chips: Vec<Box<dyn Widget>> = children![
         tray(&t, &name),
-        cpu(&t, &name),
-        memory(&t, &name),
-        audio(&t, &name),
-        bluetooth(&t, &name),
-        clipboard(&t, &name),
-        network(&t, &name),
-        bell(&t, &name),
+        cpu(&on(t.sky), &name),
+        memory(&on(t.sun), &name),
+        audio(&on(t.teal), &name),
+        bluetooth(&on(t.sky), &name),
+        clipboard(&on(t.pink), &name),
+        network(&on(t.teal), &name),
+        bell(&on(t.sun), &name),
     ];
 
-    if let Some(battery) = battery(&t, &name) {
+    if let Some(battery) = battery(&on(t.pink), &name) {
         chips.push(Box::new(battery));
     }
 
-    chips.push(Box::new(power(&t, &name)));
+    chips.push(Box::new(power(&on(t.coral), &name)));
 
     let right = Row::new(chips).gap(GAP).align(Center);
 
@@ -81,25 +87,14 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     .width(Parent)
     .height(Parent);
 
-    let line = Rectangle::new().width(Parent).height(1.0).fill(t.border);
-
     LayerWindow::new()
         .width(Full)
         .height(HEIGHT)
         .anchor_vertical(Vertical::Top)
         .layer(Layer::Top)
         .space(Zone::Reserve)
-        .namespace("amane-bar")
-        .child(
-            Rectangle::new()
-                .width(Parent)
-                .height(Parent)
-                .fill(t.glass)
-                .child(Column::new(children![
-                    Rectangle::new().width(Parent).height(Parent).child(zones),
-                    line,
-                ])),
-        )
+        .namespace(crate::panels::BAR)
+        .child(Rectangle::new().width(Parent).height(Parent).padding(Padding { top: TOP, right: 0.0, bottom: 0.0, left: 0.0 }).child(zones))
 }
 
 // the distro's logo, named by LOGO= in /etc/os-release (CachyOS puts it straight in the icons folder, most others, like
@@ -136,7 +131,7 @@ const LEFT_PADDING: f32 = 8.0;
 const LEFT_GAP: f32 = 10.0;
 
 fn workspaces_width(count: usize) -> f32 {
-    20.0 + count as f32 * 14.0 + 14.0
+    22.0 + count as f32 * 16.0 + 12.0
 }
 
 /// distance from the screen's left edge to the shelf, so an app's menu can line up under its button
@@ -162,11 +157,11 @@ fn workspaces(t: &Theme, monitor: &Monitor) -> Rectangle {
         let occupied = workspace.windows() > 0;
 
         let (width, fill) = if focused {
-            (22.0, t.accent)
+            (22.0, t.tang)
         } else if occupied {
-            (8.0, t.dim)
+            (10.0, t.teal)
         } else {
-            (8.0, alpha(t.fg, 0.20))
+            (10.0, alpha(t.fg, 0.0))
         };
 
         let id = workspace.id();
@@ -174,9 +169,10 @@ fn workspaces(t: &Theme, monitor: &Monitor) -> Rectangle {
         dots.push(Box::new(
             Rectangle::new()
                 .width(width)
-                .height(8.0)
-                .radius(crate::theme::CHIP_RADIUS)
+                .height(10.0)
+                .radius(5.0)
                 .fill(fill)
+                .border(crate::theme::LINE, t.line)
                 .cursor(amane::Pointer)
                 .on_click(move |_| Workspaces::focus(id)),
         ));
@@ -222,7 +218,7 @@ fn clock(t: &Theme, name: &str) -> Rectangle {
     if weather.ready {
         let (glyph, _) = describe(weather.code, weather.day);
 
-        parts.push(Box::new(Rectangle::new().width(1.0).height(14.0).fill(t.border)));
+        parts.push(Box::new(Rectangle::new().width(2.0).height(14.0).fill(t.line)));
         parts.push(Box::new(icon(glyph, 14.0, t.accent)));
         parts.push(Box::new(label(crate::weather::degrees(weather.temp), 12.0, t.fg)));
     }
@@ -385,7 +381,9 @@ fn battery(t: &Theme, name: &str) -> Option<Rectangle> {
 
     let low = percent <= crate::battery::LOW && !charging && !full;
 
-    let (glyph_color, text_color) = if low { (t.red, t.red) } else { (t.accent, t.fg) };
+    // a low one turns red as a whole, red text on a bright chip doesn't read
+    let t = &if low { t.tinted(t.coral) } else { *t };
+    let (glyph_color, text_color) = (t.accent, t.fg);
 
     Some(chip(
         "battery",
@@ -399,7 +397,7 @@ fn battery(t: &Theme, name: &str) -> Option<Rectangle> {
 }
 
 fn power(t: &Theme, name: &str) -> Rectangle {
-    chip("power", t, SQUARE, icon("\u{f011}", 13.0, t.red)).on_click(toggle_on(name, Which::Power))
+    chip("power", t, SQUARE, icon("\u{f011}", 13.0, t.fg)).on_click(toggle_on(name, Which::Power))
 }
 
 fn toggle_on(name: &str, which: Which) -> impl Fn(amane::Button) + 'static {

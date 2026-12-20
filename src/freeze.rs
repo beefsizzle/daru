@@ -278,7 +278,8 @@ pub fn selection(monitor: &amane::Monitor) -> LayerWindow {
         layers.push(Box::new(
             placed((size.0 - width) / 2.0, size.1 - HINTS_HEIGHT - HINTS_MARGIN, width, HINTS_HEIGHT)
                 .fill(t.panel)
-                .border(1.0, t.border)
+                .radius(crate::theme::CARD_RADIUS)
+                .border(crate::theme::LINE, t.line)
                 .align_child(Center, Center)
                 .child(label(hints, 12.0, t.dim)),
         ));

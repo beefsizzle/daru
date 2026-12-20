@@ -226,14 +226,14 @@ fn button(t: &Theme, item: Item, place: usize, output: &str) -> Box<dyn Widget> 
 
     // a short line under an open app, a longer one in the accent colour under the one in focus
     let (width, fill) = if item.focused {
-        (14.0, t.accent)
+        (16.0, t.tang)
     } else if item.windows.is_empty() {
         (0.0, t.dim)
     } else {
         (5.0, t.dim)
     };
 
-    let marker = Rectangle::new().width(width).height(2.0).fill(fill);
+    let marker = Rectangle::new().width(width).height(3.0).radius(1.5).fill(fill);
 
     let content = Column::new(vec![Box::new(picture) as Box<dyn Widget>, Box::new(marker)]).gap(2.0).align(Center);
 
@@ -329,7 +329,7 @@ fn entry(t: &Theme, id: &str, text: String, action: impl Fn() + 'static) -> Box<
             .width(ROW_WIDTH)
             .height(ROW)
             .radius(RADIUS_SMALL)
-            .fill(mix(alpha(t.surface, 0.0), t.surface_hi, hot))
+            .fill(mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot))
             .padding(Padding { top: 0.0, right: 10.0, bottom: 0.0, left: 10.0 })
             .align_child(Start, Center)
             .cursor(Pointer)
@@ -368,7 +368,7 @@ fn choice(t: &Theme, id: &str, text: String, ticked: bool, window: Option<String
             .width(ROW_WIDTH)
             .height(ROW)
             .radius(RADIUS_SMALL)
-            .fill(mix(alpha(t.surface, 0.0), t.surface_hi, hot))
+            .fill(mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot))
             .padding(Padding { top: 0.0, right: 10.0, bottom: 0.0, left: 10.0 })
             .align_child(Start, Center)
             .cursor(Pointer)
@@ -386,7 +386,7 @@ fn choice(t: &Theme, id: &str, text: String, ticked: bool, window: Option<String
 }
 
 fn separator(t: &Theme) -> Box<dyn Widget> {
-    let line = Rectangle::new().width(ROW_WIDTH - 20.0).height(1.0).fill(t.border);
+    let line = Rectangle::new().width(ROW_WIDTH - 20.0).height(crate::theme::LINE).fill(t.line);
 
     Box::new(Rectangle::new().width(ROW_WIDTH).height(SEPARATOR).align_child(Center, Center).child(line))
 }
@@ -427,7 +427,8 @@ fn workspace_row(t: &Theme, output: &str, named: bool, windows: &[String]) -> Bo
                 .width(SPOT)
                 .height(SPOT)
                 .radius(RADIUS_SMALL)
-                .fill(mix(alpha(t.surface, 0.45), t.surface_hi, hot))
+                .fill(mix(t.surface, t.surface_hi, hot))
+                .border(crate::theme::LINE, t.line)
                 .align_child(Center, Center)
                 .cursor(Pointer)
                 .on_hover(move |inside| set_hover(&id, inside))
@@ -451,7 +452,7 @@ fn workspace_row(t: &Theme, output: &str, named: bool, windows: &[String]) -> Bo
 
 pub fn menu(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::AppMenu, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
 
     let (key, place, chosen) = {

@@ -1,6 +1,6 @@
 use amane::{Color, Service};
 
-use crate::theme::{READS, Theme, alpha, backgrounds, mix, readable};
+use crate::theme::{INK, READS, Theme, alpha, backgrounds, mix, readable};
 
 /*
  * named colour schemes, picked in the wallpaper picker, which replace the colours the shell takes from the wallpaper
@@ -48,6 +48,12 @@ const fn scheme(name: &'static str, dark: Shades, light: Shades) -> Scheme {
 // the light versions are Catppuccin Latte, Everforest Light (medium), Nord's Snow Storm with its darker blue as the
 // accent, and Tokyo Night Day
 pub const SCHEMES: &[Scheme] = &[
+    // this branch's own: paper, ink and a box of poster paints
+    scheme(
+        "Neo",
+        shades(0x1d1916, 0xf7e9d3, 0xf58a4b, [0xf0614f, 0xf9bc3c, 0x4fb39b, 0x8fb2ee, 0xf48fb8, 0xf0743a]),
+        shades(0xf7e9d3, 0x17130f, 0xd9480f, [0xd9382a, 0xb87900, 0x1f7f6b, 0x3466c2, 0xc83c7c, 0xd9480f]),
+    ),
     scheme(
         "Catppuccin",
         shades(0x1e1e2e, 0xcdd6f4, 0xcba6f7, [0xf38ba8, 0xf9e2af, 0xa6e3a1, 0x89b4fa, 0xf5c2e7, 0xfab387]),
@@ -109,6 +115,9 @@ impl Scheme {
 
         let (glass, panel) = backgrounds(background, light);
 
+        // the dark version's colours are the lighter ones, so they're the bright fills in both modes
+        let [coral, sun, teal, sky, pink, tang] = self.dark.hues;
+
         Theme {
             glass,
             panel,
@@ -127,7 +136,17 @@ impl Scheme {
             blue,
             purple,
             orange,
+            line: fg,
+            shade: fg,
+            ink: INK,
+            coral,
+            sun,
+            teal,
+            sky,
+            pink,
+            tang,
         }
+        .flat(light)
     }
 }
 
@@ -160,7 +179,10 @@ impl Service for Chosen {
     fn new() -> Self {
         let read = |name: &str| std::fs::read_to_string(state_file(name)).unwrap_or_default();
 
-        Self { scheme: named(read("scheme").trim()), light: read("mode").trim() == "light" }
+        // a file of its own, so trying this branch doesn't lose the scheme picked in the other one. with none yet, Neo
+        let scheme = std::fs::read_to_string(state_file("neo-scheme")).map_or(named("Neo"), |name| named(name.trim()));
+
+        Self { scheme, light: read("mode").trim() == "light" }
     }
 
     // it only changes when one is picked
@@ -187,7 +209,7 @@ pub fn choose(scheme: Option<&'static Scheme>) {
         chosen.scheme = scheme;
     }
 
-    remember("scheme", scheme.map_or("", |scheme| scheme.name));
+    remember("neo-scheme", scheme.map_or("", |scheme| scheme.name));
 
     crate::recolor::export();
 }

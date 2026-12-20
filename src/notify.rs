@@ -7,7 +7,8 @@ use amane::{
     Start, Urgency, Vertical, Widget, Zone, children,
 };
 
-use crate::panels::{self, GAP, RADIUS, Which};
+use crate::panels::{self, GAP, Which};
+use crate::theme::{CARD_RADIUS, LINE, PANEL_SHADOW};
 use crate::theme::{Theme, alpha, mix, theme};
 use crate::ui::{ago, bold, chip, hover, icon, label, round_button, set_hover};
 
@@ -194,21 +195,27 @@ fn toast(slot: usize, monitor: &Monitor) -> LayerWindow {
 
     let shown = notify.toasts.get(slot).and_then(|id| notifications.list().iter().find(|item| item.id() == *id));
 
-    let top = GAP + slot as i32 * (TOAST_HEIGHT as i32 + GAP);
+    let top = GAP + slot as i32 * ((TOAST_HEIGHT + PANEL_SHADOW) as i32 + GAP);
 
     let window = LayerWindow::new()
-        .width(TOAST_WIDTH)
-        .height(TOAST_HEIGHT)
+        .width(TOAST_WIDTH + PANEL_SHADOW)
+        .height(TOAST_HEIGHT + PANEL_SHADOW)
         .anchor_vertical(Vertical::Top)
         .anchor_horizontal(Horizontal::Right)
         .margin(amane::Margin { top, right: GAP, bottom: 0, left: 0 })
         .layer(amane::Layer::Overlay)
         .space(Zone::Respect)
-        .namespace("amane-panel")
+        .namespace(panels::PANEL)
         .visible(shown.is_some() && !center_open && here);
 
     match shown {
-        Some(notification) => window.child(card(&t, notification, true)),
+        Some(notification) => window.child(crate::ui::raised(
+            (TOAST_WIDTH + PANEL_SHADOW, TOAST_HEIGHT + PANEL_SHADOW),
+            PANEL_SHADOW,
+            CARD_RADIUS,
+            t.shade,
+            card(&t, notification, true),
+        )),
         None => window.child(Rectangle::new().width(Parent).height(Parent)),
     }
 }
@@ -216,7 +223,7 @@ fn toast(slot: usize, monitor: &Monitor) -> LayerWindow {
 // ---------------------------------------------------------------- cards
 
 fn avatar(t: &Theme, notification: &Notification) -> Rectangle {
-    let base = Rectangle::new().width(40.0).height(40.0).radius(0.0);
+    let base = Rectangle::new().width(40.0).height(40.0).radius(CARD_RADIUS);
 
     /*
      * a sender's own picture (an avatar) wins over the app icon. pictures a sender gives are decoded small, at about
@@ -235,18 +242,21 @@ fn avatar(t: &Theme, notification: &Notification) -> Rectangle {
 
         let picture = if own_file { Image::contain(&path).thumbnail(PICTURE_SIZE, PICTURE_SIZE) } else { crate::ui::app_icon(&path) };
 
-        return base.fill(t.surface_hi).padding(7.0).child(Rectangle::new().width(26.0).height(26.0).fill(picture));
+        return base.fill(t.surface_hi).border(LINE, t.line).padding(7.0).child(Rectangle::new().width(26.0).height(26.0).fill(picture));
     }
 
-    let critical = notification.urgency() == Urgency::Critical;
-
-    base.fill(if critical { alpha(t.red, 0.2) } else { t.accent_soft })
+    base.fill(t.accent_soft)
         .align_child(Center, Center)
-        .child(icon("\u{f0f3}", 16.0, if critical { t.red } else { t.accent }))
+        .child(icon("\u{f0f3}", 16.0, t.fg))
 }
 
 /// one notification. `toast` cards sit alone on the desktop, the others sit in the center
 fn card(t: &Theme, notification: &Notification, toast: bool) -> Rectangle {
+    let critical = notification.urgency() == Urgency::Critical;
+
+    // an urgent one is red as a whole
+    let t = &t.when(critical, t.coral);
+
     let id = notification.id();
     let hot = hover(&format!("n{id}"));
     let key = format!("n{id}");
@@ -279,7 +289,7 @@ fn card(t: &Theme, notification: &Notification, toast: bool) -> Rectangle {
     let rectangle = Rectangle::new()
         .width(if toast { TOAST_WIDTH } else { 380.0 - 28.0 })
         .height(if toast { TOAST_HEIGHT } else { 80.0 })
-        .radius(RADIUS)
+        .radius(CARD_RADIUS)
         .fill(fill)
         .padding(if toast { 13.0 } else { 12.0 })
         .align_child(Start, Center)
@@ -293,9 +303,9 @@ fn card(t: &Theme, notification: &Notification, toast: bool) -> Rectangle {
 
     if toast {
         // toasts are their own window, so they carry their own panel look
-        rectangle.fill(t.panel).border(1.0, t.border).child(content)
+        rectangle.fill(if critical { t.surface } else { t.panel }).border(LINE, t.line).child(content)
     } else {
-        rectangle.child(content)
+        rectangle.border(LINE, t.line).child(content)
     }
 }
 
@@ -401,7 +411,7 @@ const CENTER_WIDTH: f32 = 380.0;
 
 pub fn center(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Notifications, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
     let notifications = Notifications::read();
     let notify = Notify::read();

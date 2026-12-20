@@ -339,12 +339,16 @@ fn set_interface(key: &str, value: &str) {
     let _ = if gsettings { run("gsettings", &["set", SCHEMA, key, value]) } else { run("dconf", &["write", &path, &quoted]) };
 }
 
-// the window borders: the accent on the focused window. colours as "#rrggbbaa"
+// the window borders: the accent on the focused window, colours as "#rrggbbaa". and windows as round as the panels,
+// with an outline as thick. Umbriel's own file is read last, so it only follows where that one doesn't set them
 fn umbriel(c: &Colors) -> String {
     format!(
-        "# {HEADER}\n\n[colors.border]\nfocused = \"{}ff\"\nunfocused = \"{}ff\"\n",
+        "# {HEADER}\n\n[colors.border]\nfocused = \"{}ff\"\nunfocused = \"{}ff\"\n\n\
+         [appearance]\ncorner_radius = {}\nborder_width = {}\n",
         hex(c.accent),
         hex(c.raised),
+        crate::theme::PANEL_RADIUS,
+        crate::theme::LINE,
     )
 }
 

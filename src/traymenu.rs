@@ -85,7 +85,7 @@ const LABEL_WIDTH: f32 = ROW_WIDTH - 20.0 - 14.0 - 14.0 - 16.0;
 
 fn row(t: &Theme, entry: &MenuEntry) -> Box<dyn Widget> {
     if entry.kind() == MenuKind::Separator {
-        let line = Rectangle::new().width(WIDTH - 40.0).height(1.0).fill(t.border);
+        let line = Rectangle::new().width(WIDTH - 40.0).height(crate::theme::LINE).fill(t.line);
 
         return Box::new(Rectangle::new().width(ROW_WIDTH).height(9.0).align_child(Center, Center).child(line));
     }
@@ -110,7 +110,7 @@ fn row(t: &Theme, entry: &MenuEntry) -> Box<dyn Widget> {
             .width(ROW_WIDTH)
             .height(ROW)
             .radius(RADIUS_SMALL)
-            .fill(mix(alpha(t.surface, 0.0), t.surface_hi, hot))
+            .fill(mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot))
             .padding(Padding { top: 0.0, right: 10.0, bottom: 0.0, left: 10.0 })
             .align_child(Start, Center)
             .cursor(Pointer)
@@ -130,26 +130,26 @@ fn row(t: &Theme, entry: &MenuEntry) -> Box<dyn Widget> {
 
 fn window(height: f32, margin: Margin) -> LayerWindow {
     LayerWindow::new()
-        .width(WIDTH)
-        .height(height)
+        .width(WIDTH + crate::theme::PANEL_SHADOW)
+        .height(height + crate::theme::PANEL_SHADOW)
         .anchor_vertical(Vertical::Top)
         .anchor_horizontal(Horizontal::Right)
         .margin(margin)
         .layer(Layer::Overlay)
         .space(Zone::Respect)
-        .namespace("amane-panel")
+        .namespace(panels::PANEL)
 }
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::TrayMenu, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
     let menu = TrayMenu::read();
     let tray = Tray::read();
 
     // nothing to draw until the app has sent the menu that was asked for
     let Some(entries) = tray.menu().filter(|shown| shown.item() == menu.item).map(amane::TrayMenu::entries) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
 
     // right edge of the popup lines up with the right edge of the tray

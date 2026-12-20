@@ -61,16 +61,18 @@ pub fn view(_: &Monitor) -> LayerWindow {
     let avatar = Rectangle::new()
         .width(76.0)
         .height(76.0)
-        .fill(t.accent_soft)
-        .border(1.5, alpha(t.accent, 0.6))
+        .radius(38.0)
+        .fill(t.sun)
+        .border(3.0, t.ink)
         .align_child(Center, Center)
-        .child(bold(initial, 32.0, t.accent));
+        .child(bold(initial, 32.0, t.ink));
 
     let field = Rectangle::new()
         .width(340.0)
         .height(46.0)
-        .fill(alpha(Color::BLACK, 0.35))
-        .border(1.0, if lock.failed() { t.red } else { alpha(t.fg, 0.25) })
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(if lock.failed() { t.coral } else { t.fg })
+        .border(3.0, t.ink)
         .padding(amane::Padding { top: 0.0, right: 14.0, bottom: 0.0, left: 14.0 })
         .align_child(Center, Center)
         .child(
@@ -79,7 +81,7 @@ pub fn view(_: &Monitor) -> LayerWindow {
                 .password()
                 .focused()
                 .size(16.0)
-                .color(t.fg)
+                .color(t.ink)
                 .width(312.0)
                 .on_submit(|password| {
                     Lock::unlock(&password);
@@ -89,7 +91,7 @@ pub fn view(_: &Monitor) -> LayerWindow {
         );
 
     let column = Column::new(children![
-        label(&clock.time, 128.0, t.fg).weight(250),
+        bold(&clock.time, 128.0, t.fg),
         label(&clock.long_date, 22.0, t.dim),
         Rectangle::new().width(1.0).height(48.0),
         avatar,

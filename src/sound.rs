@@ -603,12 +603,16 @@ fn toggle_picker(name: &str) {
 fn device_row(t: &Theme, id: &str, device: &Device, active: bool, on_click: impl Fn() + 'static) -> Rectangle {
     let hot = hover(id);
 
+    let t = &t.when(active, t.teal);
+
     let key = id.to_string();
 
     Rectangle::new()
         .width(INNER)
         .height(ROW)
-        .fill(if active { alpha(t.accent, 0.16) } else { mix(alpha(t.surface, 0.0), t.surface_hi, hot) })
+        .radius(RADIUS_SMALL)
+        .fill(if active { mix(t.surface, t.surface_hi, hot) } else { mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot) })
+        .border(if active { crate::theme::LINE } else { 0.0 }, t.line)
         .padding(amane::Padding { top: 0.0, right: 10.0, bottom: 0.0, left: 10.0 })
         .align_child(Start, Center)
         .cursor(amane::Pointer)
@@ -703,7 +707,8 @@ fn speaker_chip(t: &Theme, id: &str, speaker: &str, open: bool, app: String) -> 
         .width(SPEAKER_CHIP)
         .height(APP_NAME)
         .radius(RADIUS_SMALL)
-        .fill(if open { alpha(t.accent, 0.16) } else { mix(alpha(t.surface, 0.0), t.surface_hi, hot) })
+        .fill(if open { t.surface_hi } else { mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot) })
+        .border(crate::theme::LINE, t.line)
         .padding(amane::Padding { top: 0.0, right: 6.0, bottom: 0.0, left: 8.0 })
         .align_child(Start, Center)
         .cursor(amane::Pointer)
@@ -806,7 +811,7 @@ fn apps_block(t: &Theme, devices: &Devices) -> Option<(Column, f32)> {
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Audio, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
     let audio = Audio::read();
     let devices = Devices::read();
@@ -851,7 +856,7 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
 
     let mut height = 28.0 + 22.0 + 14.0 + output_height + 14.0 + 1.0 + 14.0 + input_height;
 
-    let divider = || Rectangle::new().width(INNER).height(1.0).fill(t.border);
+    let divider = || Rectangle::new().width(INNER).height(crate::theme::LINE).fill(t.line);
 
     let mut parts: Vec<Box<dyn Widget>> = vec![Box::new(bold("Sound", 15.0, t.fg)), Box::new(output), Box::new(divider()), Box::new(input)];
 

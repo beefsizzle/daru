@@ -312,6 +312,8 @@ fn toggle_grid() {
 
 // one icon with its name under it
 fn cell(t: &crate::theme::Theme, index: usize, app: &DesktopApp, chosen: bool) -> Rectangle {
+    let t = &t.when(chosen, t.sun);
+
     let launched = app.clone();
 
     let name = app.name();
@@ -323,7 +325,9 @@ fn cell(t: &crate::theme::Theme, index: usize, app: &DesktopApp, chosen: bool) -
             Some(path) => base.fill(crate::ui::app_icon(path)),
             // an app without an icon gets its first letter
             None => base
+                .radius(crate::theme::CARD_RADIUS)
                 .fill(t.surface_hi)
+                .border(crate::theme::LINE, t.line)
                 .align_child(Center, Center)
                 .child(bold(name.chars().next().unwrap_or('?').to_uppercase().to_string(), 18.0, t.dim)),
         }
@@ -339,8 +343,9 @@ fn cell(t: &crate::theme::Theme, index: usize, app: &DesktopApp, chosen: bool) -
     Rectangle::new()
         .width(CELL_WIDTH)
         .height(CELL_HEIGHT)
-        .fill(if chosen { alpha(t.accent, 0.20) } else { alpha(t.surface, 0.0) })
-        .border(if chosen { 1.0 } else { 0.0 }, alpha(t.accent, 0.45))
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(if chosen { t.surface } else { alpha(t.surface, 0.0) })
+        .border(if chosen { crate::theme::LINE } else { 0.0 }, t.line)
         .padding(amane::Padding { top: 10.0, right: 4.0, bottom: 0.0, left: 4.0 })
         .align_child(Center, Start)
         .cursor(amane::Pointer)
@@ -356,7 +361,7 @@ fn cell(t: &crate::theme::Theme, index: usize, app: &DesktopApp, chosen: bool) -
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Launcher, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
 
     let (selected, grid, grid_offset, empty_query) = {
@@ -369,8 +374,9 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let field = Rectangle::new()
         .width(WIDTH - 28.0 - SWITCH - 8.0)
         .height(48.0)
-        .fill(mix(t.surface, t.surface_hi, 0.4))
-        .border(1.0, alpha(t.accent, 0.5))
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(t.surface)
+        .border(crate::theme::LINE, t.line)
         .padding(amane::Padding { top: 0.0, right: 16.0, bottom: 0.0, left: 16.0 })
         .align_child(Start, Center)
         .child(
@@ -397,19 +403,22 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
 
     let hot = crate::ui::hover("launcher-grid");
 
+    let on = t.when(grid, t.teal);
+
     let switch = Rectangle::new()
         .width(SWITCH)
         .height(48.0)
-        .fill(if grid { alpha(t.accent, 0.22) } else { mix(t.surface, t.surface_hi, 0.4 + 0.6 * hot) })
-        .border(1.0, if grid { alpha(t.accent, 0.6) } else { alpha(t.fg, 0.14) })
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(mix(on.surface, on.surface_hi, hot))
+        .border(crate::theme::LINE, t.line)
         .align_child(Center, Center)
         .cursor(amane::Pointer)
         .on_hover(|inside| crate::ui::set_hover("launcher-grid", inside))
         .on_click(|_| toggle_grid())
         .child(
             Row::new(children![
-                icon("\u{f00a}", 14.0, if grid { t.accent } else { t.dim }),
-                label("All apps", 12.5, if grid { t.fg } else { t.dim }),
+                icon("\u{f00a}", 14.0, on.fg),
+                label("All apps", 12.5, on.fg),
             ])
             .gap(8.0)
             .align(Center),
@@ -498,6 +507,8 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         for (index, app) in shown.iter().enumerate() {
             let chosen = index == selected;
 
+            let t = t.when(chosen, t.sun);
+
             let picture = {
                 let base = Rectangle::new().width(30.0).height(30.0);
 
@@ -521,8 +532,9 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
                 Rectangle::new()
                     .width(WIDTH - 28.0)
                     .height(ROW)
-                    .fill(if chosen { alpha(t.accent, 0.20) } else { alpha(t.surface, 0.0) })
-                    .border(if chosen { 1.0 } else { 0.0 }, alpha(t.accent, 0.45))
+                    .radius(crate::theme::CARD_RADIUS)
+                    .fill(if chosen { t.surface } else { alpha(t.surface, 0.0) })
+                    .border(if chosen { crate::theme::LINE } else { 0.0 }, t.line)
                     .padding(amane::Padding { top: 0.0, right: 12.0, bottom: 0.0, left: 12.0 })
                     .align_child(Start, Center)
                     .cursor(amane::Pointer)
@@ -566,21 +578,21 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let total = 28.0 + 48.0 + 10.0 + 14.0 + 10.0 + body_height;
 
     LayerWindow::new()
-        .width(WIDTH)
-        .height(total)
+        .width(WIDTH + crate::theme::PANEL_SHADOW)
+        .height(total + crate::theme::PANEL_SHADOW)
         .anchor_vertical(Vertical::Top)
         .anchor_horizontal(Horizontal::Middle)
         .margin(Margin { top: 190, right: 0, bottom: 0, left: 0 })
         .layer(Layer::Overlay)
         .space(Zone::Ignore)
-        .namespace("amane-panel")
+        .namespace(panels::PANEL)
         .keyboard(Keyboard::Exclusive)
         .on_key(on_key)
         .child(
             panels::body(&t).padding(14.0).child(
                 Column::new(vec![
                     Box::new(top) as Box<dyn Widget>,
-                    Box::new(label(heading.to_uppercase(), 10.0, t.faint).weight(amane::Weight::Bold)),
+                    Box::new(label(heading.to_uppercase(), 10.0, t.fg).weight(amane::Weight::Black)),
                     body,
                 ])
                 .gap(10.0),

@@ -26,7 +26,7 @@ const ACTIVITY: f32 = ROW + 4.0 + ACTIVITY_GRAPH + 4.0 + 14.0;
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::System, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
 
     let info = SysInfo::read();
@@ -145,11 +145,14 @@ fn tiles(t: &Theme, info: &SysInfo) -> (Row, f32) {
 
     let memory = &info.memory;
 
+    let memory_theme = t.tinted(t.sun);
+    let heat_theme = t.tinted(t.pink);
+
     let memory_rows: Vec<Box<dyn Widget>> = children![
-        stat(t, "Used", format!("{} / {}", short(memory.used, memory.total), bytes(memory.total)), inside),
-        stat(t, "Cached", bytes(memory.cached), inside),
+        stat(&memory_theme, "Used", format!("{} / {}", short(memory.used, memory.total), bytes(memory.total)), inside),
+        stat(&memory_theme, "Cached", bytes(memory.cached), inside),
         stat(
-            t,
+            &memory_theme,
             "Swap",
             if memory.swap_total == 0 {
                 String::from("none")
@@ -162,16 +165,16 @@ fn tiles(t: &Theme, info: &SysInfo) -> (Row, f32) {
 
     // the drives' own temperatures are shown with them, see `disks`
     let temperature_rows: Vec<Box<dyn Widget>> =
-        info.temps.iter().filter(|(name, _)| !is_drive(name)).map(|(name, degrees)| Box::new(stat(t, name, format!("{degrees:.0}\u{b0}"), inside)) as Box<dyn Widget>).collect();
+        info.temps.iter().filter(|(name, _)| !is_drive(name)).map(|(name, degrees)| Box::new(stat(&heat_theme, name, format!("{degrees:.0}\u{b0}"), inside)) as Box<dyn Widget>).collect();
 
     let rows = memory_rows.len().max(temperature_rows.len());
     let height = block_height(rows);
 
-    let tile = |title: &str, rows: Vec<Box<dyn Widget>>| {
+    let tile = |t: &Theme, title: &str, rows: Vec<Box<dyn Widget>>| {
         surface(t, width, height).child(Column::new(children![section(title, t), Column::new(rows).gap(ROW_GAP)]).gap(8.0))
     };
 
-    (Row::new(children![tile("Memory", memory_rows), tile("Temperatures", temperature_rows)]).gap(10.0), height)
+    (Row::new(children![tile(&memory_theme, "Memory", memory_rows), tile(&heat_theme, "Temperatures", temperature_rows)]).gap(10.0), height)
 }
 
 // "12.3" for the part before " / 31.2 GB", in the unit `bytes` says the total in, so the unit is said once and fits both
@@ -200,11 +203,12 @@ fn disks(t: &Theme, info: &SysInfo) -> Rectangle {
 
             let bar = Rectangle::new()
                 .width(track)
-                .height(4.0)
-                .radius(0.0)
-                .fill(t.surface_hi)
+                .height(8.0)
+                .radius(4.0)
+                .fill(t.surface)
+                .border(crate::theme::LINE, t.line)
                 .align_child(Start, Center)
-                .child(Rectangle::new().width((track * full).max(4.0)).height(4.0).radius(0.0).fill(severity(t, full * 100.0)));
+                .child(Rectangle::new().width((track * full).max(8.0)).height(8.0).radius(4.0).fill(severity(t, full * 100.0)).border(crate::theme::LINE, t.line));
 
             Box::new(
                 Row::new(children![
@@ -297,5 +301,5 @@ fn block_height(rows: usize) -> f32 {
 }
 
 fn surface(t: &Theme, width: f32, height: f32) -> Rectangle {
-    Rectangle::new().width(width).height(height).radius(0.0).fill(t.surface).padding(12.0)
+    Rectangle::new().width(width).height(height).radius(crate::theme::CARD_RADIUS).fill(t.surface).border(crate::theme::LINE, t.line).padding(12.0)
 }

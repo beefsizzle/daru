@@ -6,7 +6,7 @@ use amane::{
     Widget, children,
 };
 
-use crate::theme::{CHIP_RADIUS, ICON_FONT, RADIUS_SMALL, TEXT_FONT, Theme, alpha, mix};
+use crate::theme::{CHIP_RADIUS, CHIP_SHADOW, ICON_FONT, LINE, RADIUS_SMALL, TEXT_FONT, Theme, alpha, mix};
 
 // ---------------------------------------------------------------- text
 
@@ -15,11 +15,11 @@ pub fn icon(glyph: &str, size: f32, color: Color) -> Text {
 }
 
 pub fn label(content: impl Into<String>, size: f32, color: Color) -> Text {
-    Text::new(content).font(TEXT_FONT).size(size).color(color)
+    Text::new(content).font(TEXT_FONT).size(size).color(color).weight(Weight::SemiBold)
 }
 
 pub fn bold(content: impl Into<String>, size: f32, color: Color) -> Text {
-    label(content, size, color).weight(Weight::Bold)
+    label(content, size, color).weight(Weight::Black)
 }
 
 // ---------------------------------------------------------------- pictures
@@ -129,23 +129,36 @@ pub fn set_hover(id: &str, inside: bool) {
 
 // ---------------------------------------------------------------- chips
 
-/// a pill that lights up under the cursor. a rectangle needs a width, so the caller picks one.
+pub const CHIP: f32 = 26.0;
+
+/// `face` with a hard shadow `by` pixels down and to the right, both inside `size`. the caller gives the face its
+/// outline and its own size: `size` less `by` each way
+pub fn raised(size: (f32, f32), by: f32, radius: f32, shade: Color, face: Rectangle) -> Rectangle {
+    let under = Rectangle::new().width(size.0 - by).height(size.1 - by).radius(radius).fill(shade).translate(by, by);
+
+    Rectangle::new().width(size.0).height(size.1).child(Stack::new(children![under, face]))
+}
+
+/// a button standing on its shadow, which lights up under the cursor and is pressed down onto it. a rectangle needs a
+/// width, so the caller picks one. it's filled with the theme's surface, so a tinted theme makes a coloured one.
 pub fn chip(id: &str, theme: &Theme, width: f32, content: impl Widget + 'static) -> Rectangle {
     let id = scoped(id);
 
     let t = hover(&id);
 
-    let fill = mix(alpha(theme.surface, 0.45), theme.surface_hi, t);
-
-    Rectangle::new()
-        .width(width)
-        .height(26.0)
+    let face = Rectangle::new()
+        .width(width - CHIP_SHADOW)
+        .height(CHIP)
         .radius(CHIP_RADIUS)
-        .fill(fill)
+        .fill(mix(theme.surface, theme.surface_hi, t))
+        .border(LINE, theme.line)
+        .translate(CHIP_SHADOW * t, CHIP_SHADOW * t)
         .align_child(Center, Center)
+        .child(content);
+
+    raised((width, CHIP + CHIP_SHADOW), CHIP_SHADOW, CHIP_RADIUS, theme.shade, face)
         .cursor(Pointer)
         .on_hover(move |inside| set_hover(&id, inside))
-        .child(content)
 }
 
 // ---------------------------------------------------------------- controls
@@ -159,17 +172,16 @@ pub fn slider(t: &Theme, width: f32, value: f32, changed: impl Fn(f32) + 'static
         Rectangle::new().width(width).height(18.0).align_child(Start, Center).child(child)
     };
 
-    let track = Rectangle::new().width(width).height(6.0).radius(0.0).fill(t.surface_hi);
-    let filled = Rectangle::new().width((width * value).max(6.0)).height(6.0).radius(0.0).fill(t.accent);
+    let track = Rectangle::new().width(width).height(10.0).radius(5.0).fill(t.surface).border(LINE, t.line);
+    let filled = Rectangle::new().width((width * value).max(10.0)).height(10.0).radius(5.0).fill(t.tang).border(LINE, t.line);
 
     let knob = Rectangle::new()
-        .width(14.0)
-        .height(14.0)
-        .radius(0.0)
-        // white, but fading with the panel it's in
-        .fill(Color::rgba(255, 255, 255, t.fg.alpha()))
-        .border(1.0, alpha(Color::BLACK, 0.45 * f32::from(t.fg.alpha()) / 255.0))
-        .translate((width - 14.0) * value, 2.0);
+        .width(18.0)
+        .height(18.0)
+        .radius(6.0)
+        .fill(t.sun)
+        .border(LINE, t.line)
+        .translate((width - 18.0) * value, 0.0);
 
     Rectangle::new()
         .width(width)
@@ -200,7 +212,7 @@ pub fn sparkline(t: &Theme, width: f32, height: f32, data: &[f32], color: Color,
         let fill = Rectangle::new()
             .width(bar)
             .height((height * value / top).max(1.0))
-            .fill(if newest { color } else { alpha(color, 0.55) });
+            .fill(if newest { color } else { alpha(color, 0.65) });
 
         bars.push(Box::new(Rectangle::new().width(bar).height(height).fill(alpha(t.fg, 0.04)).align_child(Center, amane::End).child(fill)));
     }
@@ -222,7 +234,7 @@ pub fn meter(t: &Theme, width: f32, value: f32, color: Color) -> Column {
     for index in 0..BLOCKS {
         let on = BLOCKS - index <= lit;
 
-        blocks.push(Box::new(Rectangle::new().width(width).height(BLOCK).fill(if on { color } else { t.surface_hi })));
+        blocks.push(Box::new(Rectangle::new().width(width).height(BLOCK).fill(if on { color } else { alpha(t.fg, 0.14) })));
     }
 
     Column::new(blocks).gap(1.0)
@@ -238,7 +250,8 @@ pub fn round_button(id: &str, t: &Theme, glyph: &str, color: Color, on_click: im
         .width(30.0)
         .height(30.0)
         .radius(RADIUS_SMALL)
-        .fill(mix(alpha(t.surface, 0.0), t.surface_hi, hot))
+        .fill(mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot))
+        .border(LINE * hot, t.line)
         .align_child(Center, Center)
         .cursor(Pointer)
         .on_hover(move |inside| set_hover(&id, inside))
@@ -247,7 +260,7 @@ pub fn round_button(id: &str, t: &Theme, glyph: &str, color: Color, on_click: im
 }
 
 pub fn section(text: &str, t: &Theme) -> Text {
-    label(text.to_uppercase(), 10.5, t.faint).weight(Weight::Bold)
+    label(text.to_uppercase(), 10.5, t.fg).weight(Weight::Black)
 }
 
 /// "now", "5m", "3h", "2d"

@@ -7,7 +7,7 @@ use amane::{
 
 use crate::panels::{self, Which};
 use crate::schemes;
-use crate::theme::{self, Theme, alpha};
+use crate::theme::{self, Theme, alpha, mix};
 use crate::ui::{Wheel, hover, label, set_hover};
 use crate::wallpaper::Wallpaper;
 
@@ -452,7 +452,7 @@ const SHRINK: f32 = 0.9;
 const THUMB_GAP: f32 = 6.0;
 
 // the ring around every wallpaper, in the theme's accent, full on the selected one
-const RING: f32 = 2.0;
+const RING: f32 = 4.0;
 
 // the selected wallpaper's name, on a chip under the carousel
 const NAME: (f32, f32) = (280.0, 24.0);
@@ -464,7 +464,7 @@ const SWATCH_GAP: f32 = 6.0;
 const BAR_PAD: f32 = 8.0;
 
 // the selected scheme's border, 2 wide, sits this far out from it
-const FRAME: f32 = 4.0;
+const FRAME: f32 = 5.0;
 
 // the bar along the bottom of the wallpaper and the scheme in use
 const IN_USE: f32 = 3.0;
@@ -535,12 +535,13 @@ fn faded(color: Color, amount: f32) -> Color {
 
 /// draws a 2 wide border around the selected scheme: the accent while the keys move the schemes, faint otherwise
 fn framed(t: &Theme, selected: bool, focused: bool, content: Rectangle, size: (f32, f32)) -> Rectangle {
-    let color = if focused { t.accent } else { faded(alpha(t.fg, 0.28), shown(t)) };
+    let color = if focused { t.tang } else { faded(alpha(t.fg, 0.28), shown(t)) };
 
     Rectangle::new()
         .width(size.0 + 2.0 * FRAME)
         .height(size.1 + 2.0 * FRAME)
-        .border(if selected { 2.0 } else { 0.0 }, color)
+        .radius(crate::theme::CARD_RADIUS)
+        .border(if selected { crate::theme::LINE } else { 0.0 }, color)
         .align_child(Center, Center)
         .cursor(amane::Pointer)
         .child(content)
@@ -550,7 +551,19 @@ fn framed(t: &Theme, selected: bool, focused: bool, content: Rectangle, size: (f
 fn tag(t: &Theme, text: String, width: f32) -> Rectangle {
     let fill = faded(Color::rgb(t.panel.red(), t.panel.green(), t.panel.blue()), shown(t));
 
-    Rectangle::new().width(width).height(NAME.1).fill(fill).border(1.0, t.border).align_child(Center, Center).child(label(text, 12.0, t.dim).elide())
+    let name = label(&text, 12.0, t.fg);
+
+    // a text that can be cut off takes all the width there is and starts at its left, so only a long one gets to be
+    let name = if text.chars().count() as f32 * 7.5 > width - 24.0 { name.elide() } else { name };
+
+    Rectangle::new()
+        .width(width)
+        .height(NAME.1)
+        .radius(theme::CARD_RADIUS)
+        .fill(fill)
+        .border(theme::LINE, t.line)
+        .align_child(Center, Center)
+        .child(Rectangle::new().width(width - 24.0).height(16.0).align_child(Center, Center).child(name))
 }
 
 fn strip(t: &Theme, wallpapers: &Wallpapers, current: &str, width: f32, middle: (f32, f32)) -> Rectangle {
@@ -598,7 +611,7 @@ fn strip(t: &Theme, wallpapers: &Wallpapers, current: &str, width: f32, middle: 
         // draws on a window-sized texture of its own
         let veil = if offset == 0 { 0.0 } else { (0.1 + 0.05 * distance as f32).min(0.5) * (1.0 - hot) };
 
-        let marker = Rectangle::new().width(Parent).height(IN_USE).fill(if path == *current { t.accent } else { Color::TRANSPARENT });
+        let marker = Rectangle::new().width(Parent).height(IN_USE).fill(if path == *current { t.tang } else { Color::TRANSPARENT });
 
         let tile = tile
             .align_child(Center, amane::End)
@@ -606,9 +619,9 @@ fn strip(t: &Theme, wallpapers: &Wallpapers, current: &str, width: f32, middle: 
 
         // the selected one's ring is the accent while the keys move the wallpapers, the others' a fainter one
         let ring = match offset {
-            0 if focused => t.accent,
-            0 => faded(t.accent, 0.6),
-            _ => faded(t.accent, 0.35 + 0.4 * hot),
+            0 if focused => t.sun,
+            0 => t.teal,
+            _ => mix(t.ink, t.pink, hot),
         };
 
         let target = path.clone();
@@ -665,7 +678,7 @@ fn swatch(t: &Theme, index: usize, name: &str, colors: &Theme, in_use: bool, sel
 
     let background = Color::rgb(colors.panel.red(), colors.panel.green(), colors.panel.blue());
 
-    let dots: Vec<Box<dyn Widget>> = [colors.accent, colors.red, colors.yellow, colors.green]
+    let dots: Vec<Box<dyn Widget>> = [colors.tang, colors.pink, colors.sun, colors.teal]
         .into_iter()
         .map(|color| Box::new(Rectangle::new().width(6.0).height(6.0).fill(faded(color, amount))) as Box<dyn Widget>)
         .collect();
@@ -675,16 +688,18 @@ fn swatch(t: &Theme, index: usize, name: &str, colors: &Theme, in_use: bool, sel
         .align(Center)
         .width(SWATCH.0 - 20.0);
 
-    let marker = Rectangle::new().width(SWATCH.0).height(IN_USE).fill(if in_use { faded(colors.accent, amount) } else { Color::TRANSPARENT });
+    let marker = Rectangle::new().width(SWATCH.0 - 24.0).height(IN_USE).fill(if in_use { faded(colors.accent, amount) } else { Color::TRANSPARENT });
 
     let chip = Rectangle::new()
         .width(SWATCH.0)
         .height(SWATCH.1)
+        .radius(theme::RADIUS_SMALL)
         .fill(faded(background, amount))
-        .border(1.0, faded(alpha(colors.fg, 0.10 + 0.25 * hot), amount))
+        .border(crate::theme::LINE, faded(mix(colors.fg, colors.accent, hot), amount))
         .child(Column::new(children![
-            Rectangle::new().width(SWATCH.0).height(SWATCH.1 - IN_USE).align_child(Center, Center).child(content),
-            marker
+            Rectangle::new().width(SWATCH.0).height(SWATCH.1 - IN_USE - 5.0).align_child(Center, Center).child(content),
+            // short of the round corners, and just inside the outline
+            Rectangle::new().width(SWATCH.0).height(IN_USE).align_child(Center, Start).child(marker)
         ]));
 
     framed(t, selected, focused, chip, SWATCH).on_hover(move |inside| set_hover(&key, inside)).on_click(move |_| {
@@ -709,11 +724,13 @@ fn mode_switch(t: &Theme) -> Row {
         Rectangle::new()
             .width(SWITCH.0)
             .height(SWITCH.1)
-            .fill(if on { t.accent } else { t.surface })
+            .radius(crate::theme::RADIUS_SMALL)
+            .fill(if on { t.tang } else { t.surface })
+            .border(crate::theme::LINE, t.line)
             .align_child(Center, Center)
             .cursor(amane::Pointer)
             .on_click(move |_| schemes::set_light(to_light))
-            .child(label(name, 11.5, if on { t.on_accent } else { t.dim }))
+            .child(label(name, 11.5, if on { t.ink } else { t.dim }))
     };
 
     Row::new(children![half("Dark", false), half("Light", true)])
@@ -767,7 +784,7 @@ pub fn carousel(monitor: &Monitor) -> LayerWindow {
 /// the bar at the bottom of the screen with the colour schemes and the dark or light switch
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Wallpapers, monitor) else {
-        return panels::hidden("amane-dock");
+        return panels::hidden(panels::PANEL);
     };
 
     let wallpapers = Wallpapers::read();
@@ -799,18 +816,20 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let content = Row::new(children![swatches, mode_switch(&t)]).gap(12.0).align(Center).height(height);
 
     LayerWindow::new()
-        .width(width + 2.0 * BAR_PAD)
-        .height(height + 2.0 * BAR_PAD)
+        .width(width + 2.0 * BAR_PAD + theme::PANEL_SHADOW)
+        .height(height + 2.0 * BAR_PAD + theme::PANEL_SHADOW)
         .anchor_vertical(Vertical::Bottom)
         .margin(Margin { top: 0, right: 0, bottom: panels::GAP, left: 0 })
         .layer(Layer::Overlay)
         .space(Zone::Ignore)
-        .namespace("amane-dock")
+        .namespace(panels::PANEL)
         .child(
             panels::body(&t)
                 .padding(BAR_PAD)
-                .align_child(Start, Center)
-                .on_scroll(|scroll| Wallpapers::write().scroll_schemes(if scroll.y.abs() >= scroll.x.abs() { scroll.y } else { scroll.x }))
+                .with(|bar| {
+                    bar.align_child(Start, Center)
+                        .on_scroll(|scroll| Wallpapers::write().scroll_schemes(if scroll.y.abs() >= scroll.x.abs() { scroll.y } else { scroll.x }))
+                })
                 .child(content),
         )
 }

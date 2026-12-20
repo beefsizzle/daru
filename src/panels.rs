@@ -1,10 +1,11 @@
 use std::time::Duration;
 
 use amane::{
-    Animation, Color, Full, Horizontal, Layer, LayerWindow, Margin, Monitor, Parent, Rectangle, Service, Vertical, Zone,
+    Animation, Color, Full, Horizontal, Layer, LayerWindow, Margin, Monitor, Padding, Parent, Rectangle, Service, Stack, Vertical,
+    Widget, Zone, children,
 };
 
-use crate::theme::{Theme, theme};
+use crate::theme::{LINE, PANEL_RADIUS, PANEL_SHADOW, Theme, theme};
 
 // how long a panel takes to fade in. closing is instant: a compositor's blur behind a window that fades out can smear
 const FADE: Duration = Duration::from_millis(200);
@@ -344,9 +345,15 @@ pub fn ipc(arguments: &[String]) -> String {
 }
 
 pub const GAP: i32 = 8;
-pub const RADIUS: f32 = 0.0;
 
-/// the empty window every popup panel is built on, anchored under the bar
+/*
+ * the names the compositor knows the windows by. not daru's usual `amane-panel` and `amane-bar`: its rules blur what's
+ * behind those, and here nothing is see-through but the corners and the strip next to the shadow, where it would show
+ */
+pub const PANEL: &str = "neo-panel";
+pub const BAR: &str = "neo-bar";
+
+/// the empty window every popup panel is built on, anchored under the bar, with room for the panel's shadow
 pub fn window(width: f32, height: f32, side: Horizontal) -> LayerWindow {
     window_at(width, height, side, GAP)
 }
@@ -355,29 +362,55 @@ pub fn window(width: f32, height: f32, side: Horizontal) -> LayerWindow {
 pub fn window_at(width: f32, height: f32, side: Horizontal, edge: i32) -> LayerWindow {
     let (left, right) = match side {
         Horizontal::Left => (edge, 0),
-        Horizontal::Right => (0, edge),
+        // the panel lines up with its chip, and the shadow sticks out past it
+        Horizontal::Right => (0, (edge - PANEL_SHADOW as i32).max(0)),
         _ => (0, 0),
     };
 
     LayerWindow::new()
-        .width(width)
-        .height(height)
+        .width(width + PANEL_SHADOW)
+        .height(height + PANEL_SHADOW)
         .anchor_vertical(Vertical::Top)
         .anchor_horizontal(side)
         .margin(Margin { top: GAP, right, bottom: 0, left })
         .layer(Layer::Overlay)
         .space(Zone::Respect)
-        .namespace("amane-panel")
+        .namespace(PANEL)
 }
 
-/// the bordered body of a panel
-pub fn body(t: &Theme) -> Rectangle {
-    Rectangle::new()
-        .width(Parent)
-        .height(Parent)
-        .radius(RADIUS)
-        .fill(t.panel)
-        .border(1.0, t.border)
+/// the outlined body of a panel, on its shadow. it fills a window that's `PANEL_SHADOW` bigger than the panel each way
+pub fn body(t: &Theme) -> Body {
+    Body { t: *t, face: Rectangle::new().width(Parent).height(Parent).radius(PANEL_RADIUS).fill(t.panel).border(LINE, t.line) }
+}
+
+pub struct Body {
+    t: Theme,
+    face: Rectangle,
+}
+
+impl Body {
+    pub fn padding(self, padding: f32) -> Self {
+        Self { face: self.face.padding(padding), ..self }
+    }
+
+    /// anything else a rectangle can do, for the one panel that scrolls
+    pub fn with(self, change: impl FnOnce(Rectangle) -> Rectangle) -> Self {
+        Self { face: change(self.face), ..self }
+    }
+
+    pub fn child(self, content: impl Widget + 'static) -> Stack {
+        let whole = || Rectangle::new().width(Parent).height(Parent);
+
+        let (near, far) = (PANEL_SHADOW, 0.0);
+
+        let under = whole()
+            .padding(Padding { top: near, right: far, bottom: far, left: near })
+            .child(whole().radius(PANEL_RADIUS).fill(self.t.shade));
+
+        let over = whole().padding(Padding { top: far, right: near, bottom: near, left: far }).child(self.face.child(content));
+
+        Stack::new(children![under, over]).width(Parent).height(Parent)
+    }
 }
 
 /// a transparent window under the panels that closes them when you click outside

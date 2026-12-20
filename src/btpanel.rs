@@ -63,10 +63,14 @@ fn row(t: &Theme, index: usize, device: &Device) -> Rectangle {
         Box::new(Rectangle::new().width(1.0).height(1.0))
     };
 
+    let t = &t.when(connected, t.sky);
+
     Rectangle::new()
         .width(INNER)
         .height(ROW)
-        .fill(if connected { alpha(t.accent, 0.14) } else { mix(alpha(t.surface, 0.0), t.surface_hi, hot) })
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(if connected { mix(t.surface, t.surface_hi, hot) } else { mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot) })
+        .border(if connected { crate::theme::LINE } else { 0.0 }, t.line)
         .padding(amane::Padding { top: 0.0, right: 8.0, bottom: 0.0, left: 12.0 })
         .align_child(Start, Center)
         .cursor(amane::Pointer)
@@ -102,7 +106,7 @@ fn row(t: &Theme, index: usize, device: &Device) -> Rectangle {
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Bluetooth, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
     let bluetooth = BtState::read();
 

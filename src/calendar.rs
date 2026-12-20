@@ -69,7 +69,7 @@ fn shift(year: i32, month: u32, months: i32) -> (i32, u32) {
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Calendar, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
     let weather = Weather::read();
     let clock = Clock::read();
@@ -91,8 +91,8 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
 
     if weather.ready {
         sections.push(Box::new(current(&t, &weather)));
-        sections.push(Box::new(hourly(&t, &weather)));
-        sections.push(Box::new(week(&t, &weather)));
+        sections.push(Box::new(hourly(&t.tinted(t.sky), &weather)));
+        sections.push(Box::new(week(&t, &t.tinted(t.pink), &weather)));
 
         height += 64.0 + 14.0 + 78.0 + 14.0 + 18.0 + 14.0 + DAY_HEIGHT + 14.0;
     } else {
@@ -100,8 +100,9 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
             Rectangle::new()
                 .width(INNER)
                 .height(56.0)
-                .radius(0.0)
+                .radius(crate::theme::CARD_RADIUS)
                 .fill(t.surface)
+                .border(crate::theme::LINE, t.line)
                 .align_child(Center, Center)
                 .child(label("Weather unavailable. Is ~/.config/amane-shell/location set?", 11.5, t.dim)),
         ));
@@ -174,8 +175,9 @@ fn hourly(t: &Theme, weather: &Weather) -> Rectangle {
     Rectangle::new()
         .width(INNER)
         .height(78.0)
-        .radius(0.0)
+        .radius(crate::theme::CARD_RADIUS)
         .fill(t.surface)
+        .border(crate::theme::LINE, t.line)
         .padding(Padding { top: 0.0, right: 10.0, bottom: 0.0, left: 10.0 })
         .align_child(Center, Center)
         .child(Row::new(slots).justify(SpaceBetween).width(INNER - 20.0))
@@ -187,7 +189,7 @@ fn hourly(t: &Theme, weather: &Weather) -> Rectangle {
  */
 const DAY_HEIGHT: f32 = 92.0;
 
-fn week(t: &Theme, weather: &Weather) -> Column {
+fn week(outside: &Theme, t: &Theme, weather: &Weather) -> Column {
     let mut days: Vec<Box<dyn Widget>> = Vec::new();
 
     for (index, day) in weather.days.iter().enumerate() {
@@ -209,11 +211,11 @@ fn week(t: &Theme, weather: &Weather) -> Column {
     }
 
     let sun = Row::new(children![
-        icon("\u{e34c}", 14.0, t.dim),
-        label(&weather.sunrise, 11.5, t.dim),
+        icon("\u{e34c}", 14.0, outside.fg),
+        label(&weather.sunrise, 11.5, outside.dim),
         Rectangle::new().width(Parent).height(1.0),
-        icon("\u{e34d}", 14.0, t.dim),
-        label(&weather.sunset, 11.5, t.dim),
+        icon("\u{e34d}", 14.0, outside.fg),
+        label(&weather.sunset, 11.5, outside.dim),
     ])
     .gap(6.0)
     .align(Center)
@@ -224,8 +226,9 @@ fn week(t: &Theme, weather: &Weather) -> Column {
         Rectangle::new()
             .width(INNER)
             .height(DAY_HEIGHT)
-            .radius(0.0)
+            .radius(crate::theme::CARD_RADIUS)
             .fill(t.surface)
+            .border(crate::theme::LINE, t.line)
             .padding(Padding { top: 0.0, right: 10.0, bottom: 0.0, left: 10.0 })
             .align_child(Center, Center)
             .child(Row::new(days).justify(SpaceBetween).width(INNER - 20.0)),
@@ -273,9 +276,9 @@ fn cell(t: &Theme, content: impl Widget + 'static, highlight: bool, picked: bool
         base = base.cursor(Cursor::Pointer).on_click(move |_| pick(day));
     }
 
-    let mark = Rectangle::new().width(4.0).height(4.0).radius(0.0).fill(match (dot, highlight) {
+    let mark = Rectangle::new().width(4.0).height(4.0).radius(2.0).fill(match (dot, highlight) {
         (false, _) => alpha(t.accent, 0.0),
-        (true, true) => t.on_accent,
+        (true, true) => t.ink,
         (true, false) => t.accent,
     });
 
@@ -286,8 +289,9 @@ fn cell(t: &Theme, content: impl Widget + 'static, highlight: bool, picked: bool
             Rectangle::new()
                 .width(28.0)
                 .height(28.0)
-                .radius(0.0)
-                .fill(if highlight { t.accent } else { t.surface_hi })
+                        .radius(crate::theme::RADIUS_SMALL)
+                .fill(if highlight { t.tang } else { t.surface_hi })
+                .border(crate::theme::LINE, t.line)
                 .align_child(Center, Center)
                 .child(content),
         ));
@@ -344,7 +348,7 @@ fn month(t: &Theme, clock: &Clock, events: &Events, year: i32, month: u32, rows:
             let today = (year, month, day) == (clock.year, clock.month, clock.day);
 
             let color = if today {
-                t.on_accent
+                t.ink
             } else if column >= 5 {
                 alpha(t.fg, 0.55)
             } else {
@@ -484,7 +488,7 @@ fn one_day(t: &Theme, events: &Events, day: i64) -> (Rectangle, f32) {
 }
 
 fn block(t: &Theme, rows: Vec<Box<dyn Widget>>, height: f32) -> Rectangle {
-    Rectangle::new().width(INNER).height(height).radius(0.0).fill(t.surface).padding(12.0).child(Column::new(rows).gap(AGENDA_GAP))
+    Rectangle::new().width(INNER).height(height).radius(crate::theme::CARD_RADIUS).fill(t.surface).border(crate::theme::LINE, t.line).padding(12.0).child(Column::new(rows).gap(AGENDA_GAP))
 }
 
 #[cfg(test)]

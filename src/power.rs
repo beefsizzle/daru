@@ -95,7 +95,9 @@ fn row(t: &Theme, entry: &Entry) -> Rectangle {
     Rectangle::new()
         .width(WIDTH - 28.0)
         .height(ROW)
-        .fill(mix(alpha(t.surface, 0.0), t.surface_hi, hot))
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot))
+        .border(crate::theme::LINE * hot, t.line)
         .padding(amane::Padding { top: 0.0, right: 12.0, bottom: 0.0, left: 12.0 })
         .align_child(Start, Center)
         .cursor(amane::Pointer)
@@ -110,7 +112,8 @@ fn row(t: &Theme, entry: &Entry) -> Rectangle {
                     Rectangle::new()
                         .width(22.0)
                         .height(22.0)
-                        .border(1.0, alpha(t.fg, 0.28))
+                        .radius(6.0)
+                        .border(crate::theme::LINE, t.line)
                         .align_child(Center, Center)
                         .child(label(entry.key.to_string(), 11.5, t.dim)),
                 ),
@@ -132,9 +135,11 @@ fn mode(t: &Theme, profile: &str, active: bool, width: f32) -> Rectangle {
         _ => ("\u{f24e}", "Balanced"),
     };
 
-    let fill = if active { mix(t.accent_soft, alpha(t.accent, 0.34), hot) } else { mix(alpha(t.surface, 0.0), t.surface_hi, hot) };
+    let t = &t.when(active, t.sun);
 
-    let tint = if active { t.accent } else { t.dim };
+    let fill = mix(t.surface, t.surface_hi, hot);
+
+    let tint = if active { t.fg } else { t.dim };
 
     let picked = profile.to_string();
 
@@ -142,17 +147,18 @@ fn mode(t: &Theme, profile: &str, active: bool, width: f32) -> Rectangle {
         .width(width)
         .height(MODE_HEIGHT)
         .fill(fill)
-        .border(1.0, if active { alpha(t.accent, 0.35) } else { t.border })
+        .radius(crate::theme::CARD_RADIUS)
+        .border(crate::theme::LINE, t.line)
         .align_child(Center, Center)
         .cursor(amane::Pointer)
         .on_hover(move |inside| set_hover(&id, inside))
         .on_click(move |_| crate::profiles::pick(&picked))
-        .child(Column::new(vec![Box::new(icon(glyph, 15.0, tint)) as Box<dyn Widget>, Box::new(label(name, 11.0, tint))]).gap(5.0).align(Center))
+        .child(Column::new(vec![Box::new(icon(glyph, 15.0, tint)) as Box<dyn Widget>, Box::new(label(name, 9.5, tint))]).gap(5.0).align(Center))
 }
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Power, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
 
     let profiles = crate::profiles::Profiles::read().clone();

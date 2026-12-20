@@ -339,6 +339,8 @@ fn row(t: &Theme, index: usize, entry: &Entry, chosen: bool) -> Rectangle {
     let id = format!("clip-{index}");
     let hot = hover(&id);
 
+    let t = &t.when(chosen, t.sun);
+
     let copied = entry.clone();
     let removed = entry.clone();
 
@@ -361,8 +363,9 @@ fn row(t: &Theme, index: usize, entry: &Entry, chosen: bool) -> Rectangle {
     Rectangle::new()
         .width(INNER)
         .height(ROW)
-        .fill(if chosen { alpha(t.accent, 0.20) } else { mix(alpha(t.surface, 0.0), t.surface_hi, hot) })
-        .border(if chosen { 1.0 } else { 0.0 }, alpha(t.accent, 0.45))
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(if chosen { t.surface } else { mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot) })
+        .border(if chosen { crate::theme::LINE } else { 0.0 }, t.line)
         .padding(amane::Padding { top: 0.0, right: 4.0, bottom: 0.0, left: 8.0 })
         .align_child(Start, Center)
         .cursor(amane::Pointer)
@@ -391,7 +394,7 @@ fn row(t: &Theme, index: usize, entry: &Entry, chosen: bool) -> Rectangle {
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Clipboard, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
 
     let (selected, offset, empty_history, available, loaded) = {
@@ -440,8 +443,9 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let field = Rectangle::new()
         .width(INNER)
         .height(44.0)
-        .fill(mix(t.surface, t.surface_hi, 0.4))
-        .border(1.0, alpha(t.accent, 0.5))
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(t.surface)
+        .border(crate::theme::LINE, t.line)
         .padding(amane::Padding { top: 0.0, right: 14.0, bottom: 0.0, left: 14.0 })
         .align_child(Start, Center)
         .child(

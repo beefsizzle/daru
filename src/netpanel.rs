@@ -29,8 +29,9 @@ fn speed_card(t: &Theme, caption: &str, glyph: &str, rate: f64, history: &[f32])
     Rectangle::new()
         .width((INNER - 10.0) / 2.0)
         .height(88.0)
+        .radius(crate::theme::CARD_RADIUS)
         .fill(t.surface)
-        .border(1.0, t.border)
+        .border(crate::theme::LINE, t.line)
         .padding(12.0)
         .align_child(Start, Start)
         .child(
@@ -62,7 +63,7 @@ fn detail(t: &Theme, name: &str, value: String) -> Box<dyn Widget> {
 
 pub fn view(monitor: &Monitor) -> LayerWindow {
     let Some(t) = panels::look(Which::Network, monitor) else {
-        return panels::hidden("amane-panel");
+        return panels::hidden(panels::PANEL);
     };
     let network = Network::read();
     let info = Netinfo::read();
@@ -85,7 +86,9 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
         Rectangle::new()
             .width(40.0)
             .height(40.0)
+            .radius(crate::theme::CARD_RADIUS)
             .fill(t.accent_soft)
+            .border(crate::theme::LINE, t.line)
             .align_child(Center, Center)
             .child(icon(glyph, 18.0, if network.connected() { t.accent } else { t.faint })),
         Column::new(children![bold(title, 14.0, t.fg), label(subtitle, 11.5, t.dim)]).gap(2.0),
@@ -94,8 +97,8 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     .align(Center);
 
     let speeds = Row::new(children![
-        speed_card(&t, "Download", "\u{f063}", sys.rx, &sys.rx_history),
-        speed_card(&t, "Upload", "\u{f062}", sys.tx, &sys.tx_history),
+        speed_card(&t.tinted(t.sky), "Download", "\u{f063}", sys.rx, &sys.rx_history),
+        speed_card(&t.tinted(t.pink), "Upload", "\u{f062}", sys.tx, &sys.tx_history),
     ])
     .gap(10.0);
 
@@ -139,8 +142,9 @@ pub fn view(monitor: &Monitor) -> LayerWindow {
     let card = Rectangle::new()
         .width(INNER)
         .height(detail_height)
+        .radius(crate::theme::CARD_RADIUS)
         .fill(t.surface)
-        .border(1.0, t.border)
+        .border(crate::theme::LINE, t.line)
         .padding(12.0)
         .child(Column::new(details).gap(6.0));
 
@@ -259,12 +263,16 @@ fn network_row(t: &Theme, index: usize, point: &AccessPoint, wifi: &Wifi, networ
         Box::new(Rectangle::new().width(1.0).height(1.0))
     };
 
+    let t = &t.when(active, t.teal);
+
     let glyph_color = if active { t.accent } else { t.dim };
 
     Rectangle::new()
         .width(INNER)
         .height(ROW)
-        .fill(if active { alpha(t.accent, 0.14) } else { mix(alpha(t.surface, 0.0), t.surface_hi, hot) })
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(if active { mix(t.surface, t.surface_hi, hot) } else { mix(alpha(t.surface_hi, 0.0), t.surface_hi, hot) })
+        .border(if active { crate::theme::LINE } else { 0.0 }, t.line)
         .padding(amane::Padding { top: 0.0, right: 8.0, bottom: 0.0, left: 12.0 })
         .align_child(Start, Center)
         .cursor(amane::Pointer)
@@ -309,8 +317,9 @@ fn password_row(t: &Theme, typed: usize) -> Rectangle {
     Rectangle::new()
         .width(INNER)
         .height(ROW)
-        .fill(mix(t.surface, t.surface_hi, 0.4))
-        .border(1.0, alpha(t.accent, 0.5))
+        .radius(crate::theme::CARD_RADIUS)
+        .fill(t.surface)
+        .border(crate::theme::LINE, t.line)
         .padding(amane::Padding { top: 0.0, right: 8.0, bottom: 0.0, left: 12.0 })
         .align_child(Start, Center)
         .child(
