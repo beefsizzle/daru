@@ -150,7 +150,7 @@ numlock_toggle = true
 # daru: on, and a window mostly off screen is scrolled into view by at most a
 # tenth of the screen's width when the pointer brushes past it
 [input.focus]
-follows_mouse = true
+follows_mouse = "sloppy"
 follows_mouse_max_scroll = 0.1
 # hover_raises = false # Hover focuses only; clicks and keybinds raise.
 
