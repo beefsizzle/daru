@@ -250,7 +250,7 @@ fn tray(t: &Theme, name: &str) -> Rectangle {
         let id = item.id();
 
         let picture = match item.icon_path() {
-            Some(path) => Rectangle::new().width(16.0).height(16.0).fill(amane::Image::contain(path)),
+            Some(path) => Rectangle::new().width(16.0).height(16.0).fill(amane::Image::contain(crate::tray::picture(path, t.fg))),
             None => Rectangle::new().width(16.0).height(16.0).radius(0.0).fill(t.faint),
         };
 
