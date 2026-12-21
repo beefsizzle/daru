@@ -21,6 +21,7 @@ const WIDTH: f32 = 372.0;
 const INNER: f32 = WIDTH - 28.0;
 const ROW: f32 = 30.0;
 const MAX_DEVICES: usize = 4;
+const MAX_SWITCHES: usize = 2;
 const MAX_APPS: usize = 6;
 
 // an app row: its name over its slider
@@ -673,10 +674,9 @@ fn block(t: &Theme, block: &Block) -> (Column, f32) {
         rows.push(Box::new(device_row(t, &format!("{id}-{index}"), device, device.name == default, move || run(kind, name.clone()))));
     }
 
-    // then the outputs a card has to switch over for, in the room that's left
-    let room = MAX_DEVICES.saturating_sub(rows.len());
-
-    for (index, switch) in switches.iter().take(room).enumerate() {
+    // then the outputs a card has to switch over for, in rows of their own: with four speakers already listed there
+    // would be no room left, and a second screen's sound could never be picked
+    for (index, switch) in switches.iter().take(MAX_SWITCHES).enumerate() {
         let shown = Device { description: switch.description.clone(), ..Device::default() };
 
         let switch = switch.clone();

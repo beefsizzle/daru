@@ -1,4 +1,6 @@
 use std::collections::BTreeMap;
+use std::fs;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 
@@ -34,6 +36,14 @@ static NEXT_COOKIE: AtomicU32 = AtomicU32::new(1);
 const COFFEE: &str = "coffee";
 
 /*
+ * there while the cup is full, so it's still full when the shell comes back from a restart or a crash. the runtime
+ * folder is cleared at logout, so a cup forgotten one day doesn't leave the next session without its lock
+ */
+fn full_cup() -> Option<PathBuf> {
+    Some(crate::cache::runtime_dir()?.join("coffee"))
+}
+
+/*
  * keeps the session awake while a game or a player asks for it. a controller's input goes straight to the game and
  * never reaches the compositor, so without this the session locked mid-game. programs ask org.freedesktop.ScreenSaver,
  * or the desktop portal, which passes its idle inhibits on to it when there's no GNOME session. while anything holds
@@ -52,7 +62,13 @@ struct Hold {
 
 impl Service for ScreenSaver {
     fn new() -> Self {
-        Self::default()
+        let mut saver = Self::default();
+
+        if full_cup().is_some_and(|file| file.exists()) {
+            saver.take(COFFEE);
+        }
+
+        saver
     }
 
     fn listen() {
@@ -100,14 +116,20 @@ impl ScreenSaver {
         self.holds.iter().any(|hold| hold.owner == COFFEE)
     }
 
-    // the coffee cup holds the lock and the screens off like a game does, until it's clicked again
+    // the coffee cup holds the lock and the screens off like a game does, until it's clicked again, also through a restart
     pub fn toggle_awake() {
         let mut saver = Self::write();
 
+        let file = full_cup();
+
         if saver.awake() {
             saver.let_go(|hold| hold.owner == COFFEE);
+
+            let _ = file.map(fs::remove_file);
         } else {
             saver.take(COFFEE);
+
+            let _ = file.map(|file| fs::write(file, ""));
         }
     }
 
