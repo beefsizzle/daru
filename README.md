@@ -30,6 +30,9 @@ amane run
 `umbriel/config.toml` is an example Umbriel config with the autostart and keybinds. Without it, open panels with
 `amane ipc call toggle launcher` (the other names are in `src/panels.rs`).
 
+The [`neobrutalism`](https://github.com/beefsizzle/daru/tree/neobrutalism) branch is the same shell in a neobrutalist style: thick
+outlines, hard shadows and bright colours. Run `git switch neobrutalism` in the daru folder before `amane compile` to use it.
+
 ## LLM usage
 
 Daru is written with the help of Claude through Claude Code. Every change is still built, reviewed and used every day on both an intel/nvidia laptop and a full AMD desktop before it ships.
