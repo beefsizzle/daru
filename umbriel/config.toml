@@ -19,8 +19,9 @@
 [include]
 files = []
 
-# daru: the window border colours, which daru takes from the wallpaper. Add
-# `umbriel` to ~/.config/amane-shell/recolor for daru to write this file.
+# daru: the window border colours, which daru takes from the wallpaper, and
+# corners and a border like its panels'. Add `umbriel` to
+# ~/.config/amane-shell/recolor for daru to write this file.
 [include.optional]
 files = ["~/.config/umbriel/daru-colors.toml"]
 
@@ -90,10 +91,7 @@ show_cheatsheet = false
 # Appearance
 # https://docs.noctalia.dev/umbriel/appearance/
 #
-# daru: square corners and a thin border, like the shell
-[appearance]
-corner_radius = 0
-border_width = 1
+# daru: no corner_radius or border_width here. daru-colors.toml sets them, and this file would win over it
 
 # daru: a stronger blur than Umbriel's starting radius of 3, for the glass behind the shell
 [appearance.blur]
