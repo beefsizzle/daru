@@ -1,0 +1,9 @@
+#!/bin/sh
+# starts Noctalia Greeter as daru's login screen. it reads one config file, so that's put together here each time from
+# this machine's settings and the colours the shell wrote. without the colours it starts in its own
+config=/var/lib/noctalia-greeter/greeter.toml
+
+cat /etc/greetd/greeter.toml /var/lib/daru-greeter/greeter.toml >"$config.part" 2>/dev/null
+mv -f "$config.part" "$config"
+
+exec noctalia-greeter-session

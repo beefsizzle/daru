@@ -1,0 +1,9 @@
+# this machine's settings for the login screen, put in /etc/greetd/greeter.toml by greetd/install.sh, which adds
+# --scale and --output at the end. daru writes the colours, corners and wallpaper itself, so [appearance] can't be
+# here. every other setting can: https://docs.noctalia.dev/greeter/configuration/
+
+[clock]
+date_format = "%A %-d %B"
+
+[cursor]
+theme = "capitaine-cursors"

@@ -30,10 +30,11 @@ use crate::theme::{Theme, hex, mix, over, themed, to_hsl};
  *               colour scheme stays on "auto", which reads this file
  *     btop      ~/.config/btop/themes/daru.theme, for btop, which is told to read its config again (SIGUSR2) and picks up
  *               the new colours at once. `color_theme = "daru"` in ~/.config/btop/btop.conf
- *     regreet   /var/lib/daru-greeter, the wallpaper and a stylesheet for ReGreet, the login screen under greetd
- *               (greetd/ in this repository). the greeter runs as its own user and can't read the home folder, so
- *               they're copied to a folder greetd/install.sh makes once, with sudo. nothing is written until it exists.
- *               it always gets the dark colours: the login screen stays dark, like the lock screen
+ *     greeter   /var/lib/daru-greeter, the wallpaper and the colours for Noctalia Greeter, the login screen under
+ *               greetd (greetd/ in this repository). it runs as its own user and can't read the home folder, so they're
+ *               copied to a folder greetd/install.sh makes once, with sudo. nothing is written until it exists. it
+ *               always gets the dark colours: the login screen stays dark, like the lock screen
+ *     regreet   the same folder, with a stylesheet for ReGreet, the login screen before that one
  */
 #[derive(Clone, Copy, PartialEq)]
 enum App {
@@ -45,6 +46,7 @@ enum App {
     Kde,
     Luciole,
     Btop,
+    Greeter,
     Regreet,
 }
 
@@ -65,6 +67,7 @@ fn wanted() -> Vec<App> {
             "kde" => Some(App::Kde),
             "luciole" => Some(App::Luciole),
             "btop" => Some(App::Btop),
+            "greeter" => Some(App::Greeter),
             "regreet" => Some(App::Regreet),
             _ => None,
         })
@@ -146,8 +149,11 @@ pub fn export() {
                         reload_btop();
                     }
                 }
+                App::Greeter => {
+                    login_screen("greeter.toml", &greeter(&dark));
+                }
                 App::Regreet => {
-                    greeter(&dark);
+                    login_screen("regreet.css", &regreet(&dark));
                 }
             }
         }
@@ -683,12 +689,11 @@ fn luciole(c: &Colors) -> String {
     text
 }
 
-// where ReGreet's wallpaper and stylesheet go. made by greetd/install.sh, owned by the user, readable by the greeter
+// where the login screen's wallpaper and colours go. made by greetd/install.sh, owned by the user, readable by the greeter
 const GREETER_DIR: &str = "/var/lib/daru-greeter";
 
-// the wallpaper, blurred, and the colours, for the login screen to show on the next boot or logout: greetd/regreet.toml
-// reads wallpaper.jpg, greetd/daru-greeter the stylesheet
-fn greeter(c: &Colors) {
+// the wallpaper, blurred, and the colours, for the login screen to show on the next boot or logout
+fn login_screen(file: &str, colors: &str) {
     let folder = Path::new(GREETER_DIR);
 
     // not set up on this machine
@@ -698,7 +703,7 @@ fn greeter(c: &Colors) {
 
     login_wallpaper(folder);
 
-    write(&folder.join("regreet.css"), &regreet(c));
+    write(&folder.join(file), colors);
 }
 
 /*
@@ -738,6 +743,53 @@ fn copy(from: &Path, to: &Path) -> bool {
 
     std::fs::write(&partial, &new).is_ok() && std::fs::rename(&partial, to).is_ok()
 }
+
+/*
+ * how Noctalia Greeter looks, as the second half of its config: greetd/daru-login puts it after the machine's own
+ * settings (greetd/greeter.toml) each time the login screen starts. the wallpaper is dimmed like the lock screen's.
+ * the picker for its own colour schemes is hidden, since daru picks the colours
+ */
+fn greeter(c: &Colors) -> String {
+    let wash = |color: Color, amount: f32| mix(c.background, color, amount);
+
+    let palette = [
+        ("primary", c.accent),
+        ("on_primary", c.on_accent),
+        ("secondary", mix(c.accent, c.text, 0.4)),
+        ("on_secondary", c.background),
+        ("tertiary", c.purple),
+        ("on_tertiary", c.background),
+        ("error", c.red),
+        ("on_error", c.background),
+        ("surface", c.background),
+        ("on_surface", c.text),
+        ("surface_variant", c.surface),
+        ("on_surface_variant", c.dim),
+        ("outline", c.border),
+        ("shadow", Color::rgb(0, 0, 0)),
+        ("hover", wash(c.accent, 0.22)),
+        ("on_hover", c.text),
+    ];
+
+    let mut text = format!(
+        "# {HEADER}\n\n\
+         [appearance]\nscheme = \"Synced\"\ntheme_mode = \"dark\"\nhide_logo = true\n\
+         scheme_selector_position = \"hidden\"\nfont_family = \"{}\"\ncorner_radius_scale = {:.2}\n\n\
+         [appearance.wallpaper]\npath = \"{GREETER_DIR}/wallpaper.jpg\"\nfill_mode = \"crop\"\ntint = 0.48\n\n\
+         [appearance.palette]\n",
+        crate::theme::TEXT_FONT,
+        GREETER_ROUNDING,
+    );
+
+    for (key, color) in palette {
+        text.push_str(&format!("{key} = \"{}\"\n", hex(color)));
+    }
+
+    text
+}
+
+// the login card as round as the panels. the greeter takes a factor for its own corners, 12 pixels on the card
+const GREETER_ROUNDING: f32 = crate::theme::PANEL_RADIUS / 12.0;
 
 /*
  * ReGreet's stylesheet: the wallpaper dimmed like the lock screen's, a dark see-through card, quiet fields that light
@@ -1117,8 +1169,31 @@ mod tests {
         }
     }
 
+    // the greeter falls back to its own colours when one is missing or isn't a plain hex value
     #[test]
-    fn the_greeter_stylesheet_defines_every_colour_it_uses() {
+    fn the_greeter_gets_its_whole_palette() {
+        let colors = super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(0xea, 0x70, 0x7c), &[], false));
+
+        let file = super::greeter(&colors);
+
+        let palette = file.split_once("\n[appearance.palette]\n").unwrap().1;
+
+        for line in palette.lines() {
+            let value = line.split('"').nth(1).unwrap();
+
+            assert!(value.len() == 7 && value.starts_with('#'), "{line}");
+        }
+
+        for role in ["primary", "secondary", "tertiary", "error", "surface", "surface_variant", "hover"] {
+            assert!(palette.contains(&format!("\non_{role} = ")), "no on_{role}");
+            assert!(format!("\n{palette}").contains(&format!("\n{role} = ")), "no {role}");
+        }
+
+        assert!(palette.contains("\noutline = ") && palette.contains("\nshadow = "));
+    }
+
+    #[test]
+    fn the_regreet_stylesheet_defines_every_colour_it_uses() {
         let colors = super::Colors::from(&crate::theme::derive(Color::rgb(20, 24, 30), Color::rgb(0xea, 0x70, 0x7c), &[], false));
 
         let css = super::regreet(&colors);
