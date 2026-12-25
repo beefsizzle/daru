@@ -2,15 +2,13 @@
 # sets up daru's login screen for greetd, once per machine:   sudo greetd/install.sh [--scale 1.5] [--output DP-1]
 # and puts greetd's own setup back:                          sudo greetd/install.sh --remove
 #
-# greetd starts cage, which shows ReGreet over the whole screen and is gone again once you're logged in, so nothing of
-# the login screen stays running in your session (SDDM keeps its X server for as long as you're logged in). --scale
-# is for a high-dpi screen, which cage would otherwise draw at scale 1. with more than one monitor plugged in, they
-# all show the login screen, and --output picks the main one, which the others are fitted to (`wlr-randr` lists their
-# names; the first one found when it isn't given). scaling and more than one monitor need wlr-randr.
+# greetd starts Noctalia Greeter, which is gone again once you're logged in. every monitor shows the login screen, at a
+# scale that fits it. --scale sets one for them all, and --output shows it on that monitor only, with the others off
+# (`noctalia-greeter outputs` lists their names).
 #
 # the greeter runs as its own user and can't read your home folder, so the shell copies the wallpaper and its colours
-# to /var/lib/daru-greeter, a folder this makes for you (add `regreet` to ~/.config/amane-shell/recolor). ReGreet's
-# own config stays in /etc and belongs to root; the shell only writes the picture and the stylesheet.
+# to /var/lib/daru-greeter, a folder this makes for you (add `greeter` to ~/.config/amane-shell/recolor). the rest of
+# its settings are in /etc/greetd/greeter.toml and belong to root.
 #
 # this doesn't switch from your current login screen. it says how at the end, so it happens when you choose
 set -eu
@@ -50,7 +48,10 @@ if [ "${1:-}" = "--remove" ]; then
     restore "$etc/config.toml"
     restore "$etc/regreet.toml"
     restore "$pam"
-    rm -f "$etc/daru-greeter" "$etc/daru-scale" "$etc/daru-output"
+    rm -f "$etc/daru-login" "$etc/greeter.toml" /var/lib/noctalia-greeter/greeter.toml
+
+    # from the ReGreet login screen this had before
+    rm -f "$etc/config.toml.regreet" "$etc/daru-greeter" "$etc/daru-scale" "$etc/daru-output"
     rm -rf "$data"
 
     echo "removed. greetd is back to its own setup. to log in through SDDM again:"
@@ -58,7 +59,7 @@ if [ "${1:-}" = "--remove" ]; then
     exit 0
 fi
 
-scale=1
+scale=
 output=
 
 while [ $# -gt 0 ]; do
@@ -77,35 +78,25 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-# a plain number, since the greeter's start script reads it
-if ! printf '%s' "$scale" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
-    echo "--scale takes a number, like 1.5"
+if [ -n "$scale" ] && ! printf '%s' "$scale" | grep -Eq '^[1-9](\.[0-9]+)?$'; then
+    echo "--scale takes a number from 1, like 1.5"
     exit 1
 fi
 
-# a monitor's name, like DP-1 or eDP-1, as wlr-randr lists it
+# a monitor's name, like DP-1 or eDP-1
 if [ -n "$output" ] && ! printf '%s' "$output" | grep -Eq '^[A-Za-z0-9._-]+$'; then
     echo "--output takes a monitor's name, like DP-1"
     exit 1
 fi
 
-for program in greetd cage regreet; do
+for program in greetd noctalia-greeter-session; do
     if ! command -v "$program" >/dev/null; then
-        echo "$program isn't installed: sudo pacman -S greetd greetd-regreet cage"
+        echo "$program isn't installed: sudo pacman -S greetd noctalia-greeter"
         exit 1
     fi
 done
 
-if ! command -v wlr-randr >/dev/null; then
-    if [ "$scale" != 1 ] || [ -n "$output" ]; then
-        echo "--scale and --output need wlr-randr: sudo pacman -S wlr-randr"
-        exit 1
-    fi
-
-    echo "note: without wlr-randr a second monitor splits the login screen in two: sudo pacman -S wlr-randr"
-fi
-
-for file in config.toml regreet.toml daru-greeter; do
+for file in config.toml greeter.toml daru-login; do
     if [ ! -f "$here/$file" ]; then
         echo "$here/$file is missing"
         exit 1
@@ -113,20 +104,33 @@ for file in config.toml regreet.toml daru-greeter; do
 done
 
 backup "$etc/config.toml"
-backup "$etc/regreet.toml"
 backup "$pam"
 
-install -m 644 "$here/config.toml" "$here/regreet.toml" "$etc/"
-install -m 755 "$here/daru-greeter" "$etc/"
-printf '%s\n' "$scale" >"$etc/daru-scale"
+# the ReGreet login screen this had before stays, to go back to
+if grep -qs 'daru-greeter' "$etc/config.toml"; then
+    cp -p "$etc/config.toml" "$etc/config.toml.regreet"
+fi
 
-if [ -n "$output" ]; then
-    printf '%s\n' "$output" >"$etc/daru-output"
-else
-    rm -f "$etc/daru-output"
+install -m 644 "$here/config.toml" "$here/greeter.toml" "$etc/"
+install -m 755 "$here/daru-login" "$etc/"
+
+if [ -n "$scale$output" ]; then
+    {
+        printf '\n[output]\n'
+        [ -z "$scale" ] || printf 'scale = %s\n' "$scale"
+        [ -z "$output" ] || printf 'name = "%s"\n' "$output"
+    } >>"$etc/greeter.toml"
 fi
 
 install -d -o "$user" -m 755 "$data"
+
+# the greeter remembers the session picked last. before there is one it would take the first by name
+state=/var/lib/noctalia-greeter
+
+if [ -d "$state" ] && [ ! -e "$state/sync.toml" ] && [ -f /usr/share/wayland-sessions/umbriel.desktop ]; then
+    printf '[session]\nlast = "Umbriel"\n' >"$state/sync.toml"
+    chown --reference="$state" "$state/sync.toml"
+fi
 
 # SDDM's login unlocks the keyring with your password, and so does this one. the leading - skips a module that isn't
 # installed
@@ -139,12 +143,16 @@ fi
 uid="$(id -u "$user")"
 home="$(getent passwd "$user" | cut -d: -f6)"
 
-if [ -x "$home/.cargo/bin/amane" ] && grep -qx regreet "$home/.config/amane-shell/recolor" 2>/dev/null; then
+if [ -x "$home/.cargo/bin/amane" ] && grep -qx greeter "$home/.config/amane-shell/recolor" 2>/dev/null; then
     runuser -u "$user" -- env XDG_RUNTIME_DIR="/run/user/$uid" "$home/.cargo/bin/amane" ipc call recolor >/dev/null 2>&1 || true
 fi
 
-echo "installed. add 'regreet' to ~/.config/amane-shell/recolor and pick a wallpaper (or restart the shell), and the"
-echo "login screen follows it from then on. to look at it without logging out:"
-echo "    regreet --demo --style $data/regreet.css"
-echo "to log in through it from the next boot (SDDM stays installed, so this works both ways):"
+echo "installed. add 'greeter' to ~/.config/amane-shell/recolor and pick a wallpaper (or restart the shell), and the"
+echo "login screen follows it from then on. it's there from the next boot, if greetd is what you log in with."
+echo "from SDDM (it stays installed, so this works both ways):"
 echo "    sudo systemctl disable sddm && sudo systemctl enable greetd"
+
+if [ -f "$etc/config.toml.regreet" ]; then
+    echo "to go back to the ReGreet login screen:"
+    echo "    sudo cp $etc/config.toml.regreet $etc/config.toml"
+fi
