@@ -1,43 +1,77 @@
 # daru
 
-A desktop shell for [Umbriel](https://docs.noctalia.dev/umbriel/), built with [Amane](https://github.com/MystiaFin/amane).
+daru is a desktop shell for the [Umbriel](https://docs.noctalia.dev/umbriel/) compositor: a bar, a launcher, bluetooth/wifi/clipboard/etc panels, notifications and a lock screen. It is built with [Amane](https://github.com/MystiaFin/amane) and takes its colours from your wallpaper.
 
-It's a personal shell, not a plug-and-play one: expect to read the source if you want to try it.
+This is a personal project. It has no settings window at all, so expect to edit text files and fork/read the source.
 
-![screenshot](media/screenshot.jpg)
+![daru on a desktop](media/screenshot.jpg)
 
 https://github.com/user-attachments/assets/4ad7ae44-b271-4ada-8535-0eeb0b0ae38e
 
-## Running it
+## If you really want to try it out
 
-You need Umbriel, Rust, and:
+Install these first:
 
-- **Programs:** ImageMagick, wl-clipboard, cliphist, `pactl`, NetworkManager, BlueZ, curl, jq and grim. satty is optional.
-- **Fonts:** Adwaita Sans and JetBrainsMono Nerd Font.
+- **Umbriel** 1.0 or newer
+- **Rust**, with `~/.cargo/bin` on your `PATH`
+- **Programs:** ImageMagick 7, wl-clipboard, cliphist, `pactl`, NetworkManager, BlueZ, curl, jq and grim
+- **Fonts:** Adwaita Sans and JetBrainsMono Nerd Font
 
-daru builds against [this fork](https://github.com/beefsizzle/amane) of Amane:
+## Install daru
+
+1. Install Amane from [this fork](https://github.com/beefsizzle/amane). daru does not build with the original.
+
+   ```sh
+   git clone https://github.com/beefsizzle/amane
+   cd amane && ./install.sh && cd ..
+   ```
+
+   The script uses `sudo` to install the libraries Amane needs on Arch, Debian and Fedora. On other systems, it lists what to install yourself.
+
+2. Download and build daru.
+
+   ```sh
+   git clone https://github.com/beefsizzle/daru
+   amane target daru
+   amane compile
+   ```
+
+3. Set up Umbriel. [`umbriel/config.toml`](umbriel/config.toml) is an example config that starts daru when you log in and sets the keybinds. If you have no Umbriel config of your own, copy it:
+
+   ```sh
+   mkdir -p ~/.config/umbriel
+   cp -i daru/umbriel/config.toml ~/.config/umbriel/
+   ```
+
+   If you already have one, copy over the `autostart` list and the keybinds that run `amane`.
+
+4. Log in to Umbriel. To start daru without logging in again, run `amane run`.
+
+## First steps
+
+These keys are from the example config:
+
+| Key | Opens |
+|---|---|
+| `Super+Space` | Launcher |
+| `Super+Shift+W` | Wallpaper picker, which shows the images in `~/Pictures/Wallpapers` |
+| `Super+Shift+/` | List of all keybinds |
+
+## Neobrutalist version
+
+The [`neobrutalism`](https://github.com/beefsizzle/daru/tree/neobrutalism) branch is the same shell with thick outlines, hard shadows and bright colours. To switch to it:
 
 ```sh
-git clone https://github.com/beefsizzle/amane
-cd amane && ./install.sh && cd ..
-
-git clone https://github.com/beefsizzle/daru
-amane target daru
+git -C daru switch neobrutalism
 amane compile
-amane run
+amane restart
 ```
 
-`umbriel/config.toml` is an example Umbriel config with the autostart and keybinds. Without it, open panels with
-`amane ipc call toggle launcher` (the other names are in `src/panels.rs`).
-
-The [`neobrutalism`](https://github.com/beefsizzle/daru/tree/neobrutalism) branch is the same shell in a neobrutalist style: thick
-outlines, hard shadows and bright colours. Run `git switch neobrutalism` in the daru folder before `amane compile` to use it.
-
-![the neobrutalism branch, half in light mode and half in dark](media/neobrutalism.jpg)
+![The neobrutalism branch, half in light mode and half in dark mode](media/neobrutalism.jpg)
 
 ## LLM usage
 
-Daru is written with the help of Claude through Claude Code. Every change is still built, reviewed and used every day on both an intel/nvidia laptop and a full AMD desktop before it ships.
+daru is written with the help of Claude, through Claude Code. Every change is built, reviewed and used every day on an Intel/Nvidia laptop and an all-AMD desktop before it ships.
 
 ## License
 
